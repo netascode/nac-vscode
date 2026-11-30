@@ -61,7 +61,7 @@ const SHOW_OUTPUT = "Show Output";
 
 /** The servers of the projects, by directory. */
 const servers = new Map<string, ProjectServer>();
-let log: vscode.OutputChannel;
+let log: vscode.LogOutputChannel;
 let item: vscode.StatusBarItem;
 let redHat: RedHatYaml | undefined;
 // The project of the file last active, for the status bar
@@ -87,7 +87,7 @@ export interface Api {
 }
 
 export async function activate(context: vscode.ExtensionContext): Promise<Api> {
-  log = vscode.window.createOutputChannel("Network as Code");
+  log = vscode.window.createOutputChannel("Network as Code", { log: true });
   loadDocs(context);
   view = vscode.window.createTreeView("nac.projects", { treeDataProvider: tree, showCollapseAll: true });
   item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
@@ -246,7 +246,7 @@ async function refresh(context: vscode.ExtensionContext): Promise<void> {
     }
     const label = labelOf(project.root);
     log.appendLine(`Network as Code project ${label}: ${project.reason}`);
-    let output: vscode.OutputChannel | undefined;
+    let output: vscode.LogOutputChannel | undefined;
     if (logOwner === undefined) {
       logOwner = project.root;
       output = log;
@@ -507,7 +507,7 @@ class ProjectServer implements PreviewSource {
   status: Status | undefined;
   /** The root keys of the schema while the server checks the files, also while it restarts. */
   checkedRootKeys: string[] = [];
-  readonly output: vscode.OutputChannel;
+  readonly output: vscode.LogOutputChannel;
   private readonly ownsOutput: boolean;
   // The project state the running server started with (see projectState)
   private startedState: string | undefined;
@@ -519,10 +519,11 @@ class ProjectServer implements PreviewSource {
   constructor(
     public project: Project,
     readonly label: string,
-    output: vscode.OutputChannel | undefined,
+    output: vscode.LogOutputChannel | undefined,
   ) {
     this.ownsOutput = output === undefined;
-    this.output = output ?? vscode.window.createOutputChannel(`Network as Code (${label})`);
+    // The language client logs to it at levels the user can choose
+    this.output = output ?? vscode.window.createOutputChannel(`Network as Code (${label})`, { log: true });
   }
 
   get root(): string {

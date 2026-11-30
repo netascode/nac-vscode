@@ -153,6 +153,11 @@ async function timed<T>(fn: () => Promise<T>): Promise<[T, number]> {
   return [result, performance.now() - start];
 }
 
+/** A diagnostic's message, which LSP 3.18 also allows as markup; the server sends plain text. */
+function messageText(message: string | MarkupContent): string {
+  return typeof message === "string" ? message : message.value;
+}
+
 /** Text with `insert` as a new line after the first line containing `after`, and the cursor at its end. */
 function withLine(text: string, after: string, insert: string): [string, number, number] {
   const lines = text.split("\n");
@@ -449,7 +454,10 @@ async function main(): Promise<void> {
     const [rendered, renderMs] = await timed(() => client.change(ospf, misspelt));
     const render = rendered.diagnostics.filter((d) => d.code === "render");
     assert.equal(render.length, 1, JSON.stringify(rendered.diagnostics));
-    assert.match(render[0].message, /There is no variable named "leaf_idd".*\(rendering for LEAF1, LEAF2\)/);
+    assert.match(
+      messageText(render[0].message),
+      /There is no variable named "leaf_idd".*\(rendering for LEAF1, LEAF2\)/,
+    );
     assert.equal(
       render[0].range.start.line,
       misspelt.split("\n").findIndex((l) => l.includes("leaf_idd")),
@@ -493,7 +501,7 @@ async function main(): Promise<void> {
       JSON.stringify(tooLarge.diagnostics),
     );
     assert.match(
-      tooLarge.diagnostics[0].message,
+      messageText(tooLarge.diagnostics[0].message),
       /^12345000000 is greater than 4294967295 \(rendered for all 2 devices\)$/,
     );
   } else {

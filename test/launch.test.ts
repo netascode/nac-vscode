@@ -223,14 +223,14 @@ test("NAC files", () => {
 });
 
 test("hover title of list items", async () => {
-  const { hoverText } = await import("../src/server/features");
+  const { hoverText } = await import("../src/server/features.js");
   const info = { path: [], kinds: ["scalar"], required: false, templatable: false, summary: "string" };
   assert.match(hoverText(["nxos", "devices", 0, "device_groups", 1], info), /^\*\*device_groups item\*\*: string/);
   assert.match(hoverText(["nxos", "devices", 0, "url"], info), /^\*\*url\*\*: string/);
 });
 
 test("hover title without the limits listed as constraints", async () => {
-  const { hoverText } = await import("../src/server/features");
+  const { hoverText } = await import("../src/server/features.js");
   const info = {
     path: [],
     kinds: ["scalar"],
