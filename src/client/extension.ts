@@ -20,6 +20,7 @@ import { DOCS_INDEX, Docs, type DocsSource, fetchDocsIndex } from "../server/doc
 import { findExecutable, findPin } from "../server/launch";
 import { initCommand, initPending, initRunning, projectState, projectWatches } from "../server/project";
 import {
+  excludedProjects,
   findProjects,
   inHiddenDirectory,
   isInside,
@@ -29,7 +30,7 @@ import {
 } from "../server/projects";
 import { type DownloadedProvider, downloadProvider } from "../server/provider/download";
 import { findProvider, lockedProvider } from "../server/provider/locate";
-import { type DownloadedModule, downloadModule } from "../server/registry";
+import { type DownloadedModule, downloadModule, type ModuleWithoutSchema } from "../server/registry";
 import { isLocalSource, providerConstraints, registryModule } from "../server/terraform";
 import { type PreviewSource, Previews, SCHEME } from "./preview";
 import { activePython, pythonApi } from "./python";
@@ -38,11 +39,11 @@ import { NacTasks, TASK_TYPE } from "./tasks";
 import { deviceOf, dottedPath, ProjectsTree, projectOf, schemaOf, schemaPlace } from "./tree";
 
 interface Status {
-  state: "starting" | "ready" | "error";
+  state: "idle" | "starting" | "ready" | "error";
   text: string;
   tooltip: string;
   rootKeys?: string[];
-  problem?: "launch" | "schema" | "other";
+  problem?: "launch" | "init" | "schema" | "other";
 }
 
 // What makes a directory a project (docs/architecture.md §2.1): `.tf` and
@@ -58,6 +59,9 @@ const INSTALL_UV = "Install uv";
 const CONFIGURE = "Configure";
 const SET_SCHEMA = "Set Schema Path";
 const SHOW_OUTPUT = "Show Output";
+const DONT_SHOW = "Don't Show Again";
+// The projects whose errors are not shown in a notification, by directory
+const QUIET_KEY = "nac.quietProjects";
 
 /** The servers of the projects, by directory. */
 const servers = new Map<string, ProjectServer>();
@@ -70,6 +74,15 @@ let lastActive: string | undefined;
 let logOwner: string | undefined;
 // Scans, starts and restarts happen one after another
 let queue: Promise<void> = Promise.resolve();
+let workspaceState: vscode.Memento | undefined;
+let extensionContext: vscode.ExtensionContext | undefined;
+
+/** The status of a project whose server hasn't started yet (see `inUse`). */
+const IDLE: Status = {
+  state: "idle",
+  text: "$(circle-outline) NAC",
+  tooltip: "Not started: starts once you open one of the project's files",
+};
 
 const previews = new Previews((root) => servers.get(root), chooseProject);
 const tree = new ProjectsTree(() => [...servers.values()]);
@@ -88,6 +101,8 @@ export interface Api {
 
 export async function activate(context: vscode.ExtensionContext): Promise<Api> {
   log = vscode.window.createOutputChannel("Network as Code", { log: true });
+  workspaceState = context.workspaceState;
+  extensionContext = context;
   loadDocs(context);
   view = vscode.window.createTreeView("nac.projects", { treeDataProvider: tree, showCollapseAll: true });
   item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
@@ -144,6 +159,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api> {
       const server = projectOf(node) as ProjectServer | undefined;
       return server ? enqueue(() => server.restart(context)) : restartAll(context, true);
     }),
+    vscode.commands.registerCommand("nac.startProject", (root?: string) => servers.get(root ?? "")?.ensureStarted()),
     vscode.commands.registerCommand("nac.previewDevice", async (node?: unknown) => {
       const device = deviceOf(node);
       if (device) {
@@ -161,6 +177,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api> {
     vscode.workspace.onDidGrantWorkspaceTrust(() => restartAll(context, false)),
     vscode.workspace.onDidChangeWorkspaceFolders(() => enqueue(() => refresh(context))),
     vscode.window.onDidChangeActiveTextEditor(() => updateStatus()),
+    // A project's server starts, and its error is shown, once one of its files is visible
+    vscode.window.onDidChangeVisibleTextEditors(() => {
+      for (const server of servers.values()) {
+        if (server.inUse()) {
+          void server.ensureStarted();
+          server.notifyPending();
+        }
+      }
+    }),
   );
   redHat = new RedHatYaml(context, (message) => log.appendLine(message));
   // Another Python environment can bring another nac-vscode, or a Python at all
@@ -203,8 +228,10 @@ async function scanProjects(): Promise<Project[]> {
     const base = folder.uri.fsPath;
     const find = (glob: string, max = MAX_FILES) =>
       vscode.workspace.findFiles(new vscode.RelativePattern(folder, glob), EXCLUDE, max);
+    const config = vscode.workspace.getConfiguration("nac", folder.uri);
+    const excluded = excludedProjects(config.get<string[]>("projects.exclude") ?? [], base);
     const visible = (dir: string) =>
-      (dir === base || isInside(dir, base)) && !inHiddenDirectory(path.join(dir, "x"), base);
+      (dir === base || isInside(dir, base)) && !inHiddenDirectory(path.join(dir, "x"), base) && !excluded(dir);
     const [terraform, nacValidate] = await Promise.all([find(TERRAFORM_GLOB), find(NAC_VALIDATE_GLOB)]);
     const found = findProjects(
       terraform.map((uri) => path.dirname(uri.fsPath)).filter(visible),
@@ -214,7 +241,6 @@ async function scanProjects(): Promise<Project[]> {
       projects.push(...found);
       continue;
     }
-    const config = vscode.workspace.getConfiguration("nac", folder.uri);
     const files = config.get<string>("files") || "**/*.nac.{yaml,yml}";
     if (config.get<string>("schemaPath")) {
       projects.push({ root: base, reason: "nac.schemaPath is set" });
@@ -254,10 +280,23 @@ async function refresh(context: vscode.ExtensionContext): Promise<void> {
     const server = new ProjectServer(project, label, output);
     servers.set(project.root, server);
     server.watch(context);
-    try {
-      await server.start(context);
-    } catch (error) {
-      server.output.appendLine(`Cannot start the language server: ${(error as Error).message}`);
+  }
+  // Only the servers of projects being worked on start: with many projects,
+  // such as the examples of several module repositories, the others start
+  // once one of their files is opened (or from the Projects view)
+  for (const server of servers.values()) {
+    if (server.started) {
+      continue;
+    }
+    if (server.inUse()) {
+      try {
+        await server.start(context);
+      } catch (error) {
+        server.output.appendLine(`Cannot start the language server: ${(error as Error).message}`);
+      }
+    } else if (!server.status) {
+      server.output.appendLine("Not started: it starts once one of the project's files is opened");
+      server.setStatus(IDLE);
     }
   }
   if (!found.length) {
@@ -267,11 +306,13 @@ async function refresh(context: vscode.ExtensionContext): Promise<void> {
   tree.refresh();
 }
 
-/** Restarts the servers and looks for projects again, e.g. after a change of the settings. */
+/** Restarts the servers that run and looks for projects again, e.g. after a change of the settings. */
 function restartAll(context: vscode.ExtensionContext, command: boolean): Promise<void> {
   return enqueue(async () => {
     for (const server of servers.values()) {
-      await server.restart(context);
+      if (server.started) {
+        await server.restart(context);
+      }
     }
     await refresh(context);
     if (command && !servers.size) {
@@ -462,10 +503,12 @@ async function findInSchema(): Promise<void> {
 }
 
 /** The project of a file, or one the user picks, for the preview. */
-async function chooseProject(resource: vscode.Uri | undefined): Promise<PreviewSource | undefined> {
+async function chooseProject(resource: vscode.Uri | undefined): Promise<ProjectServer | undefined> {
   const own = resource?.scheme === "file" ? serverOf(resource.fsPath) : undefined;
   if (own || servers.size === 1) {
-    return own ?? servers.values().next().value;
+    const server = own ?? servers.values().next().value;
+    await server?.ensureStarted();
+    return server;
   }
   if (!servers.size) {
     void vscode.window.showWarningMessage("NAC: no Network as Code project in the workspace");
@@ -475,7 +518,13 @@ async function chooseProject(resource: vscode.Uri | undefined): Promise<PreviewS
     [...servers.values()].map((server) => ({ label: server.label, description: server.project.reason, server })),
     { placeHolder: "Project" },
   );
+  await picked?.server.ensureStarted();
   return picked?.server;
+}
+
+/** The projects that show no errors in notifications ("Don't Show Again"). */
+function quietProjects(): string[] {
+  return workspaceState?.get<string[]>(QUIET_KEY) ?? [];
 }
 
 function updateStatus(): void {
@@ -515,6 +564,11 @@ class ProjectServer implements PreviewSource {
   private clientDisposables: vscode.Disposable[] = [];
   // The problems already shown in a notification
   private readonly shown = new Set<string>();
+  // An error to show once a file of the project is visible
+  private pending: Status | undefined;
+  /** Whether the server was started; the others wait until the project is in use. */
+  started = false;
+  private queued: Promise<void> | undefined;
 
   constructor(
     public project: Project,
@@ -531,17 +585,20 @@ class ProjectServer implements PreviewSource {
   }
 
   async start(context: vscode.ExtensionContext): Promise<void> {
+    this.started = true;
     const root = this.root;
     const rootUri = vscode.Uri.file(root);
     const config = vscode.workspace.getConfiguration("nac", rootUri);
     this.startedState = projectState(root);
     this.setStatus({ state: "starting", text: "$(sync~spin) NAC", tooltip: "Looking for the schema" });
-    const [downloadedModule, pythonPath] = await Promise.all([
+    const [download, pythonPath] = await Promise.all([
       downloadSchema(context, root, this.output),
       // The environment can be the workspace's (a .venv, a setting), so its
       // programs only run in a trusted workspace
       vscode.workspace.isTrusted ? activePython(root, (message) => this.output.appendLine(message)) : undefined,
     ]);
+    const downloadedModule = download && !("withoutSchema" in download) ? download : undefined;
+    const moduleWithoutSchema = download && "withoutSchema" in download ? download : undefined;
     const module = context.asAbsolutePath("dist/server.js");
     const serverOptions: ServerOptions = {
       run: { module, transport: TransportKind.ipc },
@@ -571,6 +628,7 @@ class ProjectServer implements PreviewSource {
         trusted: vscode.workspace.isTrusted,
         rules: config.get<boolean>("rules.enabled") && vscode.workspace.isTrusted,
         downloadedModule,
+        moduleWithoutSchema,
         render: config.get<boolean>("render.enabled"),
         renderProvider: config.get<string>("render.providerPath") || undefined,
         renderDownload: config.get<boolean>("render.download") && vscode.workspace.isTrusted,
@@ -636,7 +694,7 @@ class ProjectServer implements PreviewSource {
     }
   }
 
-  private setStatus(status: Status): void {
+  setStatus(status: Status): void {
     this.status = status;
     // Red Hat YAML checks the files again once this server can't
     if (status.state === "ready") {
@@ -650,9 +708,24 @@ class ProjectServer implements PreviewSource {
     this.notify(status);
   }
 
-  /** Shows an error once per session, with what helps. */
+  /**
+   * Shows an error once per session, with what helps: right away if a file
+   * of the project is visible or it is the only project, else once one is
+   * (`notifyPending`). In a workspace with many projects, such as a module's
+   * examples or test fixtures, only those being worked on show theirs.
+   */
   private notify(status: Status): void {
-    if (status.state !== "error" || !status.problem || this.shown.has(status.problem)) {
+    this.pending = undefined;
+    if (
+      status.state !== "error" ||
+      !status.problem ||
+      this.shown.has(status.problem) ||
+      quietProjects().includes(this.root)
+    ) {
+      return;
+    }
+    if (!this.inUse()) {
+      this.pending = status;
       return;
     }
     this.shown.add(status.problem);
@@ -663,13 +736,16 @@ class ProjectServer implements PreviewSource {
     if (status.problem === "launch") {
       message = "Cannot start nac-validate: it needs uv, or Python 3.11 or later";
       actions.push(INSTALL_UV, CONFIGURE);
-    } else if (status.problem === "schema") {
-      if (vscode.workspace.isTrusted && nacModuleCalls(this.root).length) {
+    } else if (status.problem === "init" || status.problem === "schema") {
+      if (status.problem === "init" && vscode.workspace.isTrusted && nacModuleCalls(this.root).length) {
         actions.push(`Run ${init}`);
       }
       actions.push(SET_SCHEMA);
     }
     actions.push(SHOW_OUTPUT);
+    if (servers.size > 1) {
+      actions.push(DONT_SHOW);
+    }
     void vscode.window.showErrorMessage(`NAC${where}: ${message}`, ...actions).then((choice) => {
       if (choice === INSTALL_UV) {
         void vscode.env.openExternal(vscode.Uri.parse("https://docs.astral.sh/uv/getting-started/installation/"));
@@ -684,8 +760,48 @@ class ProjectServer implements PreviewSource {
         terminal.sendText(init);
       } else if (choice === SHOW_OUTPUT) {
         this.output.show();
+      } else if (choice === DONT_SHOW) {
+        void workspaceState?.update(QUIET_KEY, [...new Set([...quietProjects(), this.root])]);
+        this.output.appendLine(
+          "Errors of this project are no longer shown in a notification. The status bar and the Projects view still show them",
+        );
       }
     });
+  }
+
+  /** Starts the server, if it hasn't started yet, after what is queued. */
+  ensureStarted(): Promise<void> {
+    if (this.started || !extensionContext) {
+      return Promise.resolve();
+    }
+    const context = extensionContext;
+    this.queued ??= enqueue(async () => {
+      if (!this.started && servers.get(this.root) === this) {
+        await this.start(context).catch((error: Error) =>
+          this.output.appendLine(`Cannot start the language server: ${error.message}`),
+        );
+      }
+    }).finally(() => {
+      this.queued = undefined;
+    });
+    return this.queued;
+  }
+
+  /** Shows the error held back by `notify`, once a file of the project is visible. */
+  notifyPending(): void {
+    if (this.pending && this.inUse()) {
+      this.notify(this.pending);
+    }
+  }
+
+  /** Whether the project is being worked on: a file of it is visible, or it is the only project. */
+  inUse(): boolean {
+    return (
+      servers.size <= 1 ||
+      vscode.window.visibleTextEditors.some(
+        (editor) => editor.document.uri.scheme === "file" && serverOf(editor.document.uri.fsPath) === this,
+      )
+    );
   }
 
   /**
@@ -758,7 +874,7 @@ async function downloadSchema(
   context: vscode.ExtensionContext,
   root: string,
   output: vscode.OutputChannel,
-): Promise<DownloadedModule | undefined> {
+): Promise<DownloadedModule | ModuleWithoutSchema | undefined> {
   const config = vscode.workspace.getConfiguration("nac", vscode.Uri.file(root));
   if (config.get<string>("schemaPath") || config.get<boolean>("schema.download") === false || findPin(root)) {
     return undefined;

@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 
-import { downloadModule, type Fetch } from "../src/server/registry";
+import { type DownloadedModule, downloadModule, type Fetch } from "../src/server/registry";
 import { chooseVersion, isLocalSource, moduleCalls, parseModuleCalls, registryModule } from "../src/server/terraform";
 
 test("module calls with comments and other blocks", () => {
@@ -136,7 +136,7 @@ const CALL = {
 test("the schema of a module from the registry, kept once fetched", async () => {
   const cacheDir = mkdtempSync(path.join(tmpdir(), "nac-registry-"));
   const { fetch, requests } = registry();
-  const downloaded = await downloadModule(CALL, { cacheDir, fetch });
+  const downloaded = (await downloadModule(CALL, { cacheDir, fetch })) as DownloadedModule;
   assert.equal(downloaded?.version, "0.4.1");
   assert.equal(downloaded?.module, "netascode/nac-nxos/nxos");
   assert.ok(existsSync(path.join(downloaded!.dir, "nac", "schema.yaml")));
@@ -157,8 +157,24 @@ test("the schema of a module from the registry, kept once fetched", async () => 
   assert.equal((await downloadModule(CALL, { cacheDir, fetch: offline }))?.version, "0.4.1");
 });
 
+test("a version without a schema, kept as such", async () => {
+  const cacheDir = mkdtempSync(path.join(tmpdir(), "nac-registry-"));
+  const { fetch, requests } = registry({ "versions.tf": "terraform {}\n" });
+  const messages: string[] = [];
+  const expected = { module: "netascode/nac-nxos/nxos", version: "0.4.1", withoutSchema: true };
+  assert.deepEqual(await downloadModule(CALL, { cacheDir, fetch, log: (m) => messages.push(m) }), expected);
+  assert.match(messages.join("\n"), /netascode\/nac-nxos\/nxos 0\.4\.1 has no nac\/schema\.yaml/);
+  // Not asked for again: an exact version needs no request, a range only the version list
+  requests.length = 0;
+  assert.deepEqual(await downloadModule({ ...CALL, version: "0.4.1" }, { cacheDir, fetch }), expected);
+  assert.deepEqual(requests, []);
+  assert.deepEqual(await downloadModule(CALL, { cacheDir, fetch }), expected);
+  assert.deepEqual(requests, ["https://registry.terraform.io/v1/modules/netascode/nac-nxos/nxos/versions"]);
+});
+
 test("a failed download leaves nothing", async () => {
   const cacheDir = mkdtempSync(path.join(tmpdir(), "nac-registry-"));
+  // No versions.tf either: the commit is wrong, not the version without a schema
   const { fetch } = registry({ "nac/manifest.yaml": "tools: {}\n" });
   const messages: string[] = [];
   assert.equal(await downloadModule(CALL, { cacheDir, fetch, log: (m) => messages.push(m) }), undefined);

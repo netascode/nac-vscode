@@ -12,6 +12,10 @@ If a workspace folder has no such project, the folder itself is one if it has NA
 
 Each project has its own nac-validate server, data and status. The status bar shows the project of the active file; with several projects, its name follows the status, and each project logs to its own output channel. A project inside another project's directory, such as a module's `examples/`, belongs to the outer project.
 
+With several projects, a project's server starts once you open one of its files, or click **Not started** under it in the Projects view. Until then, the extension doesn't check its files. This keeps a workspace with many repositories, each with its own examples and test fixtures, from starting dozens of servers. A single project starts right away.
+
+Errors such as a missing schema pop up only for projects you're working in: the only project, or one with a file open. The others show their errors in the status bar and the Projects view. **Don't Show Again** silences a project's pop-ups for the workspace. To ignore directories altogether, such as test fixtures, list them in `nac.projects.exclude`, for example `**/tests/fixtures/**`.
+
 In a workspace without a project, for example a Terraform repository that calls no NAC module, the extension starts nothing and stays out of the status bar. It starts as soon as a project appears.
 
 ## Which files are data
@@ -45,6 +49,8 @@ To set the schema and rules yourself, use `nac.schemaPath` and `nac.rulesPaths`.
 The extension uses the schema of the module call in your `.tf` or `.tofu` files:
 - **Local `source`** (for example `../terraform-nxos-nac-nxos`): read from that folder.
 - **Registry `source`** (for example `netascode/nac-nxos/nxos`, or `registry.opentofu.org/...`): downloaded from the Terraform Registry. The version is the one `terraform init` would install, the highest the `version` constraint allows.
+
+Some versions of the NAC modules, and some modules, have no schema yet. The extension then says so, rather than suggesting `terraform init`, which wouldn't bring one either.
 
 Only the schema, the manifest, the defaults and `versions.tf` are downloaded. The rules are Python code, so they're used only once the module is installed. Downloads are kept, so they also work offline later. `nac.schema.download` turns downloading off.
 
@@ -180,6 +186,7 @@ The settings that point to programs (`nac.server.command`, `nac.render.providerP
 | Setting | Default | |
 |---|---|---|
 | `nac.files` | `**/*.nac.{yaml,yml}` | Glob of NAC files, relative to the project |
+| `nac.projects.exclude` | | Globs of directories, relative to the workspace folder, where the extension doesn't look for projects |
 | `nac.schemaPath` | | Schema file; if empty, found the same way nac-validate finds it |
 | `nac.rulesPaths` | | Rule directories, used with `nac.schemaPath` |
 | `nac.rules.enabled` | `false` | Run the rules on each file (trusted workspaces only) |

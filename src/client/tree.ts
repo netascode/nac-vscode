@@ -22,7 +22,7 @@ export interface TreeServer {
   readonly root: string;
   readonly label: string;
   readonly project: Project;
-  readonly status?: { state: "starting" | "ready" | "error"; tooltip: string };
+  readonly status?: { state: "idle" | "starting" | "ready" | "error"; tooltip: string };
   readonly client: LanguageClient | undefined;
 }
 
@@ -202,6 +202,16 @@ export class ProjectsTree implements vscode.TreeDataProvider<Node> {
   private async projectChildren(server: TreeServer): Promise<Node[]> {
     const info = await this.info(server);
     if (!info) {
+      if (server.status?.state === "idle") {
+        return [
+          item("Not started: starts once you open one of its files", {
+            icon: "play",
+            tooltip: "Click to start nac-validate for this project",
+            command: "nac.startProject",
+            root: server.root,
+          }),
+        ];
+      }
       const starting = !server.status || server.status.state === "starting";
       return [
         item(starting ? "Starting nac-validate…" : (server.status?.tooltip.split("\n")[0] ?? "Not running"), {
@@ -278,7 +288,7 @@ function projectItem(server: TreeServer): vscode.TreeItem {
   result.tooltip = [`${server.root}`, server.status?.tooltip].filter(Boolean).join("\n\n");
   const state = server.status?.state ?? "starting";
   result.iconPath = new vscode.ThemeIcon(
-    state === "ready" ? "pass" : state === "error" ? "error" : "loading~spin",
+    state === "ready" ? "pass" : state === "error" ? "error" : state === "idle" ? "circle-outline" : "loading~spin",
     state === "error" ? new vscode.ThemeColor("errorForeground") : undefined,
   );
   result.contextValue = "nac.project";

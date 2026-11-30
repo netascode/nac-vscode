@@ -34,7 +34,7 @@ import { codeActions, renameEdit, scalarAt } from "./fixes";
 
 import { candidates, findPin, MIN_NAC_VALIDATE, type Pin, readManifest, supportsApi } from "./launch";
 import { documentSymbols } from "./outline";
-import { nacModuleCalls, noSchemaMessage } from "./projects";
+import { NOT_INSTALLED, nacModuleCalls, noSchemaMessage } from "./projects";
 import { findProvider } from "./provider/locate";
 import { Provider } from "./provider/plugin";
 import {
@@ -45,7 +45,7 @@ import {
   PythonServer,
   type References,
 } from "./python";
-import type { DownloadedModule } from "./registry";
+import type { DownloadedModule, ModuleWithoutSchema } from "./registry";
 import { type RenderedDevice, type RenderInputs, renderDevice, renderDiagnostic, renderForTemplate } from "./render";
 import { extensionRoot } from "./root";
 import { expressionAt, maskTemplate, memberAt } from "./template";
@@ -75,6 +75,8 @@ export interface InitializationOptions {
   startTimeoutMs?: number;
   /** The schema of the module, downloaded by the client as it is not installed yet. */
   downloadedModule?: DownloadedModule;
+  /** The module version the client found has no schema, so init wouldn't bring one. */
+  moduleWithoutSchema?: ModuleWithoutSchema;
   /** Whether to render templates with the utils provider; default true (trusted workspaces only). */
   render?: boolean;
   /** The utils provider binary to render with, instead of the one terraform init installed. */
@@ -159,7 +161,7 @@ export interface Status {
   /** Once ready: the root keys of the schema, i.e. of the files the server checks. */
   rootKeys?: string[];
   /** On error: what went wrong, for the client to offer what helps. */
-  problem?: "launch" | "schema" | "other";
+  problem?: "launch" | "init" | "schema" | "other";
 }
 
 const connection = createConnection(ProposedFeatures.all);
@@ -284,7 +286,7 @@ async function start(rootPath: string | undefined): Promise<boolean> {
           fallbackSchemaPath: backup?.schema,
           fallbackRulesPaths: backup?.rules,
           fallbackLabel: backup?.label,
-          noSchemaMessage: noSchemaMessage(rootPath),
+          noSchemaMessage: noSchemaMessage(rootPath, process.env, options.moduleWithoutSchema),
         },
         options.startTimeoutMs ?? 180_000,
       );
@@ -296,7 +298,13 @@ async function start(rootPath: string | undefined): Promise<boolean> {
       }
       // It started, but cannot load the schema: another command won't either
       const message = (error as Error).message;
-      const problem = /^(No schema found|Schema file not found)/.test(message) ? "schema" : "other";
+      // Init helps only if the module isn't installed, and it has a schema
+      const problem =
+        message === NOT_INSTALLED
+          ? "init"
+          : /^(No schema found|Schema file not found)/.test(message)
+            ? "schema"
+            : "other";
       projectInfo.error = message;
       status({ state: "error", text: "$(error) NAC", tooltip: message, problem });
       connection.console.error(message);

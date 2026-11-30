@@ -9,7 +9,8 @@
 // the commit of that version; the schema, manifest, defaults and versions.tf are fetched
 // from there and kept, by module and version, so they are fetched once. The
 // rules are not: they are Python code, which only an installed module (or a
-// local one) provides.
+// local one) provides. A version without a schema (the modules have one only
+// from some version on) is kept as such too, so it isn't asked for again.
 
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
@@ -43,6 +44,13 @@ export interface DownloadedModule {
   version: string;
 }
 
+/** A module version without `nac/schema.yaml`: init wouldn't bring a schema either. */
+export interface ModuleWithoutSchema {
+  module: string;
+  version: string;
+  withoutSchema: true;
+}
+
 export interface DownloadOptions {
   /** Where downloaded modules are kept, e.g. the extension's global storage. */
   cacheDir: string;
@@ -51,11 +59,14 @@ export interface DownloadOptions {
   timeoutMs?: number;
 }
 
-/** The schema of a module call's registry module, downloaded if not kept yet. */
+/**
+ * The schema of a module call's registry module, downloaded if not kept yet,
+ * or that the version has none.
+ */
 export async function downloadModule(
   call: ModuleCall,
   options: DownloadOptions,
-): Promise<DownloadedModule | undefined> {
+): Promise<DownloadedModule | ModuleWithoutSchema | undefined> {
   const module = registryModule(call.source);
   if (!module) {
     return undefined;
@@ -64,12 +75,18 @@ export async function downloadModule(
   const kept = path.join(options.cacheDir, `${module.namespace}-${module.name}-${module.provider}`);
   const log = options.log ?? (() => undefined);
   const get = (url: string) => options.fetch(url, { signal: AbortSignal.timeout(options.timeoutMs ?? 15_000) });
+  // Next to the version directories, so a failed download still leaves nothing
+  const noSchema = (version: string) => path.join(kept, `${version}.no-schema`);
+  const withoutSchema = (version: string): ModuleWithoutSchema => ({ module: address, version, withoutSchema: true });
 
   // An exact version that is kept needs no network
   const exact =
     call.version && /^=?\s*\d[^\s,<>~!]*$/.test(call.version.trim()) ? call.version.replace("=", "").trim() : undefined;
   if (exact && existsSync(path.join(kept, exact, FILES[0]))) {
     return { dir: path.join(kept, exact), module: address, version: exact };
+  }
+  if (exact && existsSync(noSchema(exact))) {
+    return withoutSchema(exact);
   }
   let versions: string[];
   try {
@@ -95,13 +112,25 @@ export async function downloadModule(
   if (existsSync(path.join(dir, FILES[0]))) {
     return { dir, module: address, version };
   }
+  if (existsSync(noSchema(version))) {
+    return withoutSchema(version);
+  }
   try {
     const { repository, ref } = await sourceOf(get, address, version);
     const files: [string, string][] = [];
+    const raw = `https://raw.githubusercontent.com/${repository}/${ref}`;
     for (const [index, file] of FILES.entries()) {
-      const url = `https://raw.githubusercontent.com/${repository}/${ref}/${file}`;
+      const url = `${raw}/${file}`;
       const response = await get(url);
       if (!response.ok) {
+        // Not there, at a commit that has the module (its versions.tf):
+        // not a wrong commit, which also gives 404
+        if (index === 0 && response.status === 404 && (await get(`${raw}/versions.tf`)).ok) {
+          log(`${address} ${version} has no ${FILES[0]}`);
+          mkdirSync(kept, { recursive: true });
+          writeFileSync(noSchema(version), "");
+          return withoutSchema(version);
+        }
         if (index === 0) {
           throw new Error(`${url}: HTTP ${response.status}`);
         }

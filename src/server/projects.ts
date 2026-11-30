@@ -8,6 +8,7 @@
 import { existsSync } from "node:fs";
 import * as path from "node:path";
 
+import { globToRegExp } from "./files";
 import { findPin, installedModules } from "./launch";
 import { isLocalSource, type ModuleCall, moduleCalls, registryModule } from "./terraform";
 
@@ -56,12 +57,20 @@ export function terraformReason(dir: string, env: NodeJS.ProcessEnv = process.en
   return pin ? `installed module ${pin.module}` : undefined;
 }
 
+/** Why a project has no schema when init would bring one: the module isn't installed. */
+export const NOT_INSTALLED = "No schema found: install the module (terraform init or tofu init) or set nac.schemaPath";
+
 /**
  * Why a project has no schema, as the message to show: an installed module
  * without `nac/schema.yaml` (the modules have one only from some version on),
- * a module not installed yet, or no module call at all.
+ * a module not installed whose version has none either (`downloaded`, as the
+ * registry download found), a module not installed yet, or no module call.
  */
-export function noSchemaMessage(dir: string | undefined, env: NodeJS.ProcessEnv = process.env): string {
+export function noSchemaMessage(
+  dir: string | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+  downloaded?: { module: string; version: string },
+): string {
   const calls = nacModuleCalls(dir);
   if (!dir || !calls.length) {
     return "No schema found: set nac.schemaPath, or add nac-validate's .schema.yaml";
@@ -77,7 +86,10 @@ export function noSchemaMessage(dir: string | undefined, env: NodeJS.ProcessEnv 
       .join(", ");
     return `No schema found: the installed module ${names} has no nac/schema.yaml, which only newer versions of the NAC modules have. Use such a version, or set nac.schemaPath`;
   }
-  return "No schema found: install the module (terraform init or tofu init) or set nac.schemaPath";
+  if (downloaded && !installed.length) {
+    return `No schema found: ${downloaded.module} ${downloaded.version} has no nac/schema.yaml (the NAC modules have one only from some version on, some not yet), so terraform init won't bring one either. Use a version with one, or set nac.schemaPath`;
+  }
+  return NOT_INSTALLED;
 }
 
 /**
@@ -142,6 +154,21 @@ export function findProjects(
   }
   const projects = [...found.values()].sort((a, b) => a.root.localeCompare(b.root));
   return projects.filter((p) => !projects.some((outer) => outer !== p && isInside(p.root, outer.root)));
+}
+
+/**
+ * Whether a directory is left out by `nac.projects.exclude`: a glob relative
+ * to the workspace folder matches it, or a directory it is in.
+ */
+export function excludedProjects(globs: string[], base: string): (dir: string) => boolean {
+  const patterns = globs.filter((g) => g.trim()).map((g) => globToRegExp(g.trim().replace(/\/+$/, "")));
+  return (dir) => {
+    const parts = path.relative(base, dir).split(path.sep).filter(Boolean);
+    return parts.some((_, i) => {
+      const relative = parts.slice(0, i + 1).join("/");
+      return patterns.some((p) => p.test(relative) || p.test(`${relative}/`));
+    });
+  };
 }
 
 /** Whether a path is inside a directory (and not the directory itself). */

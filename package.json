@@ -49,6 +49,14 @@
           "default": "**/*.nac.{yaml,yml}",
           "description": "Glob of NAC data files, relative to the project, unless their root key is another architecture's. YAML files whose root key is a root key of the schema (e.g. nxos), or named by the module call (yaml_directories, yaml_files), are NAC files too."
         },
+        "nac.projects.exclude": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Globs of directories, relative to the workspace folder, where the extension doesn't look for projects, e.g. **/tests/fixtures/**. A project in such a directory, or in one below it, is left out."
+        },
         "nac.schemaPath": {
           "type": "string",
           "default": "",
@@ -130,6 +138,11 @@
         "title": "Restart Project's Server",
         "category": "NAC",
         "icon": "$(debug-restart)"
+      },
+      {
+        "command": "nac.startProject",
+        "title": "Start Project's Server",
+        "category": "NAC"
       },
       {
         "command": "nac.previewDevice",
@@ -222,6 +235,10 @@
       "commandPalette": [
         {
           "command": "nac.restartProject",
+          "when": "false"
+        },
+        {
+          "command": "nac.startProject",
           "when": "false"
         },
         {

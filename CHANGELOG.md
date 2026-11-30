@@ -9,3 +9,4 @@ Initial release.
 - Templates (`*.yaml.tftpl`): highlighting, schema checks, completion inside `${ }`, rendering with the Terraform utils provider and a preview of each device's configuration
 - A Network as Code view in the Explorer with each project's module, schema, data files, templates and devices
 - A `nac-validate` task that runs the same checks as CI, and snippets for module calls and template directives
+- Workspaces with many projects: servers start once a project's file is opened, errors pop up only for projects in use, `nac.projects.exclude` leaves directories out

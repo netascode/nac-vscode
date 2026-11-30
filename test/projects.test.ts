@@ -8,9 +8,11 @@ import * as path from "node:path";
 import { test } from "node:test";
 
 import {
+  excludedProjects,
   findProjects,
   inHiddenDirectory,
   isNacModuleCall,
+  NOT_INSTALLED,
   nacValidateRoot,
   noSchemaMessage,
 } from "../src/server/projects";
@@ -116,7 +118,13 @@ test("why a project has no schema", () => {
     'module "meraki" {\n  source = "github.com/netascode/terraform-meraki-nac-meraki?ref=v0.9.0"\n}\n',
   );
   // Not installed yet
-  assert.match(noSchemaMessage(dir, {}), /install the module \(terraform init or tofu init\)/);
+  assert.equal(noSchemaMessage(dir, {}), NOT_INSTALLED);
+  // Not installed, and the registry's version has no schema: init won't help
+  assert.equal(
+    noSchemaMessage(dir, {}, { module: "netascode/nac-meraki/meraki", version: "0.9.0" }),
+    "No schema found: netascode/nac-meraki/meraki 0.9.0 has no nac/schema.yaml (the NAC modules have one only " +
+      "from some version on, some not yet), so terraform init won't bring one either. Use a version with one, or set nac.schemaPath",
+  );
   // Installed, but the module has no schema, like older versions
   mkdirSync(path.join(dir, ".terraform", "modules", "meraki"), { recursive: true });
   writeFileSync(
@@ -137,4 +145,20 @@ test("why a project has no schema", () => {
   mkdirSync(path.join(dir, ".terraform", "modules", "meraki", "nac"));
   writeFileSync(path.join(dir, ".terraform", "modules", "meraki", "nac", "schema.yaml"), "meraki: any()\n");
   assert.match(noSchemaMessage(dir, {}), /install the module/);
+});
+
+test("directories left out by nac.projects.exclude", () => {
+  const base = path.join(path.sep, "ws");
+  const excluded = excludedProjects(["**/tests/fixtures/**", "tools/nac-api/repos/_workspaces", " "], base);
+  assert.ok(excluded(path.join(base, "nxos", "tests", "fixtures", "a")));
+  assert.ok(excluded(path.join(base, "tests", "fixtures", "a", "b")));
+  // The directory itself and those below it
+  assert.ok(excluded(path.join(base, "tools", "nac-api", "repos", "_workspaces")));
+  assert.ok(excluded(path.join(base, "tools", "nac-api", "repos", "_workspaces", "testrepo", "x")));
+  assert.ok(!excluded(path.join(base, "tools", "nac-api")));
+  assert.ok(!excluded(path.join(base, "nxos", "examples", "a")));
+  assert.ok(!excluded(base));
+  // A name alone matches in any directory
+  assert.ok(excludedProjects(["examples"], base)(path.join(base, "sdwan", "examples", "banner")));
+  assert.ok(!excludedProjects([], base)(path.join(base, "a")));
 });
