@@ -1,0 +1,226 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "NAC Template",
+  "scopeName": "source.nac-tftpl",
+  "comment": "YAML with HCL template directives (%{ }) and interpolations (${ }). The YAML is highlighted line by line, so that directives, which start lines and would start YAML directives, never confuse it.",
+  "patterns": [
+    {
+      "include": "#escape"
+    },
+    {
+      "include": "#directive"
+    },
+    {
+      "include": "#interpolation"
+    },
+    {
+      "include": "#comment"
+    },
+    {
+      "include": "#key"
+    },
+    {
+      "include": "#item"
+    },
+    {
+      "include": "#yaml-string"
+    },
+    {
+      "include": "#constant"
+    }
+  ],
+  "repository": {
+    "escape": {
+      "match": "\\$\\$\\{|%%\\{",
+      "name": "constant.character.escape.tftpl"
+    },
+    "directive": {
+      "begin": "%\\{~?",
+      "end": "~?\\}",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.section.embedded.begin.tftpl"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.section.embedded.end.tftpl"
+        }
+      },
+      "name": "meta.embedded.directive.tftpl",
+      "patterns": [
+        {
+          "match": "\\b(if|else|endif|for|endfor|in)\\b",
+          "name": "keyword.control.tftpl"
+        },
+        {
+          "include": "#expression"
+        }
+      ]
+    },
+    "interpolation": {
+      "begin": "\\$\\{~?",
+      "end": "~?\\}",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.section.embedded.begin.tftpl"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.section.embedded.end.tftpl"
+        }
+      },
+      "name": "meta.embedded.interpolation.tftpl",
+      "patterns": [
+        {
+          "include": "#expression"
+        }
+      ]
+    },
+    "expression": {
+      "patterns": [
+        {
+          "include": "#string"
+        },
+        {
+          "include": "#braces"
+        },
+        {
+          "match": "\\b(for|in|if)\\b",
+          "name": "keyword.control.tftpl"
+        },
+        {
+          "match": "\\b(true|false|null)\\b",
+          "name": "constant.language.tftpl"
+        },
+        {
+          "match": "\\b\\d+(\\.\\d+)?([eE][+-]?\\d+)?\\b",
+          "name": "constant.numeric.tftpl"
+        },
+        {
+          "match": "\\b(GLOBAL|DEVICES|DEVICE)\\b",
+          "name": "variable.language.tftpl"
+        },
+        {
+          "match": "\\b([A-Za-z_][A-Za-z0-9_-]*)\\s*(?=\\()",
+          "captures": {
+            "1": {
+              "name": "entity.name.function.tftpl"
+            }
+          }
+        },
+        {
+          "match": "\\b[A-Za-z_][A-Za-z0-9_-]*\\b",
+          "name": "variable.other.tftpl"
+        },
+        {
+          "match": "==|!=|<=|>=|&&|\\|\\||=>|[-+*/%<>!?:]",
+          "name": "keyword.operator.tftpl"
+        }
+      ]
+    },
+    "braces": {
+      "begin": "\\{",
+      "end": "\\}",
+      "patterns": [
+        {
+          "include": "#expression"
+        }
+      ]
+    },
+    "string": {
+      "begin": "\"",
+      "end": "\"",
+      "name": "string.quoted.double.tftpl",
+      "patterns": [
+        {
+          "match": "\\\\.",
+          "name": "constant.character.escape.tftpl"
+        },
+        {
+          "include": "#interpolation"
+        },
+        {
+          "include": "#directive"
+        }
+      ]
+    },
+    "comment": {
+      "match": "(?:^|(?<=\\s))#.*$",
+      "name": "comment.line.number-sign.yaml"
+    },
+    "key": {
+      "match": "^(\\s*)((?:-\\s+)*)([^\\s#:'\"{}\\[\\],&*!|>%@`$][^#:]*?|\"[^\"]*\"|'[^']*')\\s*(:)(?=\\s|$)",
+      "captures": {
+        "2": {
+          "name": "punctuation.definition.block.sequence.item.yaml"
+        },
+        "3": {
+          "name": "entity.name.tag.yaml"
+        },
+        "4": {
+          "name": "punctuation.separator.key-value.mapping.yaml"
+        }
+      }
+    },
+    "item": {
+      "match": "^\\s*(-)(?=\\s|$)",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.block.sequence.item.yaml"
+        }
+      }
+    },
+    "yaml-string": {
+      "patterns": [
+        {
+          "begin": "\"",
+          "end": "\"",
+          "name": "string.quoted.double.yaml",
+          "patterns": [
+            {
+              "match": "\\\\.",
+              "name": "constant.character.escape.yaml"
+            },
+            {
+              "include": "#interpolation"
+            },
+            {
+              "include": "#directive"
+            }
+          ]
+        },
+        {
+          "begin": "'",
+          "end": "'",
+          "name": "string.quoted.single.yaml",
+          "patterns": [
+            {
+              "match": "''",
+              "name": "constant.character.escape.yaml"
+            },
+            {
+              "include": "#interpolation"
+            },
+            {
+              "include": "#directive"
+            }
+          ]
+        }
+      ]
+    },
+    "constant": {
+      "patterns": [
+        {
+          "match": "(?<=[\\s:\\[,-])(true|false|null|~)(?=\\s*($|[,\\]}#]))",
+          "name": "constant.language.yaml"
+        },
+        {
+          "match": "(?<=[\\s:\\[,-])[-+]?\\d+(\\.\\d+)?(?=\\s*($|[,\\]}#]))",
+          "name": "constant.numeric.yaml"
+        }
+      ]
+    }
+  }
+}

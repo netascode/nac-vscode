@@ -1,0 +1,31 @@
+{
+  "NAC module call": {
+    "scope": "terraform,opentofu",
+    "prefix": "nac-module",
+    "description": "A Network as Code module call, with its data directory",
+    "body": [
+      "module \"${1:nac}\" {",
+      "  source  = \"netascode/${2|nac-aci/aci,nac-catalystcenter/catalystcenter,nac-compute/intersight,nac-fmc/fmc,nac-iosxe/iosxe,nac-iosxr/iosxr,nac-ise/ise,nac-meraki/meraki,nac-ndo/mso,nac-nxos/nxos,nac-sdwan/sdwan|}\"",
+      "  version = \"${3:x.y.z}\"",
+      "",
+      "  yaml_directories = [\"${4:data}/\"]",
+      "}",
+      "$0"
+    ]
+  },
+  "NAC module call with templates": {
+    "scope": "terraform,opentofu",
+    "prefix": "nac-module-templates",
+    "description": "A Network as Code module call with device templates (NX-OS, IOS XE), with its data and template directories",
+    "body": [
+      "module \"${1:nac}\" {",
+      "  source  = \"netascode/${2|nac-nxos/nxos,nac-iosxe/iosxe|}\"",
+      "  version = \"${3:x.y.z}\"",
+      "",
+      "  yaml_directories     = [\"${4:data}/\"]",
+      "  template_directories = [\"${5:templates}/\"]",
+      "}",
+      "$0"
+    ]
+  }
+}

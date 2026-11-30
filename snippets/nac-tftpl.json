@@ -1,0 +1,41 @@
+{
+  "for": {
+    "prefix": "for",
+    "description": "%{ for } directive: repeat lines for each item of a list",
+    "body": ["%{ for ${1:item} in ${2:items} }", "$0", "%{ endfor }"]
+  },
+  "for devices of a group": {
+    "prefix": "for-devices",
+    "description": "%{ for } directive over the devices of a device group",
+    "body": [
+      "%{ for ${1:device} in [for d in GLOBAL.devices : d if contains(d.device_groups, \"${2:GROUP}\")] }",
+      "$0",
+      "%{ endfor }"
+    ]
+  },
+  "if": {
+    "prefix": "if",
+    "description": "%{ if } directive: lines only if a condition holds",
+    "body": ["%{ if ${1:condition} }", "$0", "%{ endif }"]
+  },
+  "if else": {
+    "prefix": "if-else",
+    "description": "%{ if } directive with an %{ else } branch",
+    "body": ["%{ if ${1:condition} }", "${2}", "%{ else }", "${3}", "%{ endif }"]
+  },
+  "if set": {
+    "prefix": "if-set",
+    "description": "%{ if } directive: lines only if an optional variable is set",
+    "body": ["%{ if try(${1:variable}, null) != null }", "$0", "%{ endif }"]
+  },
+  "variable": {
+    "prefix": "var",
+    "description": "${ } interpolation of a variable",
+    "body": ["\\${${1:variable}}"]
+  },
+  "variable with a default": {
+    "prefix": "try",
+    "description": "${ } interpolation of an optional variable, with a default",
+    "body": ["\\${try(${1:variable}, ${2:default})}"]
+  }
+}

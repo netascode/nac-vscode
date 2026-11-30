@@ -1,0 +1,319 @@
+# Actions are pinned to commit SHAs (not version tags) to prevent supply chain attacks.
+# Version comments (e.g., "# v7") allow Dependabot to track and update to newer versions.
+name: Tests
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_call:
+
+jobs:
+  security:
+    name: Security Scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+        with:
+          enable-cache: true
+
+      - name: Install bandit
+        run: uv tool install bandit[toml]
+
+      - name: Run bandit security scan
+        run: bandit -c python/pyproject.toml -r python/nac_vscode/ -ll -f json -o bandit-security-report.json
+
+      - name: Upload security report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: always()
+        with:
+          name: bandit-security-report
+          path: bandit-security-report.json
+
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Node Setup
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+        with:
+          enable-cache: true
+
+      - name: Compile
+        run: |
+          npm ci
+          npm run compile
+
+      - name: Biome
+        run: npx biome ci .
+
+      - name: License Headers
+        run: ./scripts/license-headers.sh
+
+      - name: Ruff
+        working-directory: python
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+
+      - name: Type Check
+        working-directory: python
+        run: uv run ty check
+
+  test-node:
+    name: Tests (TypeScript)
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        os:
+          - ubuntu-latest
+          - macos-latest
+          - windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Node Setup
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Test
+        run: |
+          npm ci
+          npm test
+
+  test-python:
+    name: Tests (Python)
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        os:
+          - ubuntu-latest
+          - macos-latest
+          - windows-latest
+        python:
+          - "3.11"
+          - "3.12"
+          - "3.13"
+          - "3.14"
+    env:
+      # Instead of python/.python-version
+      UV_PYTHON: ${{ matrix.python }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Python Setup
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+        with:
+          enable-cache: true
+
+      - name: Test
+        working-directory: python
+        run: uv run pytest
+
+  e2e:
+    name: End-to-end
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - macos-latest
+          - windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Node Setup
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+        with:
+          enable-cache: true
+
+      # npm runs scripts with cmd.exe on Windows, which can't run
+      # scripts/bundle.sh; "bash" on PATH may be WSL's, so Git Bash by path.
+      # The temporary directory is moved to the workspace's drive, so the test
+      # project there can call the fixture module by a relative path.
+      - name: Windows Setup
+        if: runner.os == 'Windows'
+        run: |
+          npm config set script-shell "C:\\Program Files\\Git\\bin\\bash.exe"
+          echo "TEMP=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          echo "TMP=$RUNNER_TEMP" >> "$GITHUB_ENV"
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          npm run compile
+
+      # The tests that render templates run with the provider only
+      - name: Download the utils provider
+        run: |
+          provider=$(node out/test/download-provider.js "$RUNNER_TEMP/providers")
+          echo "NAC_UTILS_PROVIDER=$provider" >> "$GITHUB_ENV"
+
+      - name: Test
+        run: npm run e2e
+
+  package:
+    name: Package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Node Setup
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+        with:
+          enable-cache: true
+
+      - name: Build
+        run: |
+          npm ci
+          npm run package
+
+      - name: Upload extension
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: vsix
+          path: "*.vsix"
+          if-no-files-found: error
+
+  notification:
+    name: Notification
+    # github.workflow is the caller's name when run via workflow_call, so this
+    # skips the release run (reusable workflows don't receive the Webex secrets)
+    if: always() && github.event_name != 'pull_request' && github.workflow == 'Tests' && github.actor != 'dependabot[bot]'
+    needs: [security, lint, test-node, test-python, e2e, package]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Check Job Success
+        run: |
+          if [ ${{ needs.security.result }} == 'success' ] && [ ${{ needs.lint.result }} == 'success' ] && [ ${{ needs.test-node.result }} == 'success' ] && [ ${{ needs.test-python.result }} == 'success' ] && [ ${{ needs.e2e.result }} == 'success' ] && [ ${{ needs.package.result }} == 'success' ]; then
+            echo "All jobs succeeded"
+            echo "JOB_SUCCESS=success" >> $GITHUB_ENV
+          else
+            echo "Not all jobs succeeded"
+            echo "JOB_SUCCESS=fail" >> $GITHUB_ENV
+          fi
+        id: print_status
+
+      - name: Sanitize notification variables
+        env:
+          # Pass through env to avoid shell injection from server-side expression expansion
+          RAW_COMMIT_MSG: ${{ github.event.head_commit.message }}
+          RAW_PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          # Truncate to stay within Webex message size limits (500 chars for commit
+          # messages, 200 chars for PR titles are generous practical limits)
+          COMMIT_MSG=$(echo "$RAW_COMMIT_MSG" | head -c 500)
+          PR_TITLE=$(echo "$RAW_PR_TITLE" | head -c 200)
+
+          {
+            echo "SAFE_COMMIT_MSG<<EOF"
+            echo "$COMMIT_MSG"
+            echo "EOF"
+            echo "SAFE_PR_TITLE<<EOF"
+            echo "$PR_TITLE"
+            echo "EOF"
+          } >> "$GITHUB_ENV"
+
+      - name: Webex Notification
+        if: always()
+        env:
+          # Pass sanitized env vars and static context values through env to avoid
+          # server-side expression expansion inside the shell script
+          JOB_SUCCESS: ${{ env.JOB_SUCCESS }}
+          SAFE_COMMIT_MSG: ${{ env.SAFE_COMMIT_MSG }}
+          SAFE_PR_TITLE: ${{ env.SAFE_PR_TITLE }}
+          WEBEX_TOKEN: ${{ secrets.WEBEX_TOKEN }}
+          WEBEX_ROOM_ID: ${{ secrets.WEBEX_ROOM_ID }}
+          COMMIT_URL: ${{ github.event.head_commit.url }}
+          AUTHOR: ${{ github.event.sender.login }}
+          REF: ${{ github.ref }}
+          HEAD_REF: ${{ github.head_ref }}
+          EVENT: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          RUN_NUM: ${{ github.run_number }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          # jq -n --arg handles all JSON escaping; avoids double-encoding from jq -Rs
+          PAYLOAD=$(jq -n \
+            --arg room_id "$WEBEX_ROOM_ID" \
+            --arg status "$JOB_SUCCESS" \
+            --arg repo "$REPO" \
+            --arg run_num "$RUN_NUM" \
+            --arg run_url "https://github.com/$REPO/actions/runs/$RUN_ID" \
+            --arg commit_msg "$SAFE_COMMIT_MSG" \
+            --arg commit_url "$COMMIT_URL" \
+            --arg pr_title "$SAFE_PR_TITLE" \
+            --arg author "$AUTHOR" \
+            --arg ref "$REF" \
+            --arg head_ref "$HEAD_REF" \
+            --arg event "$EVENT" \
+            '{roomId: $room_id, markdown: ("[**[\($status)] \($repo) #\($run_num)**](\($run_url))\n* Commit: [\($commit_msg)](\($commit_url))\($pr_title)\n* Author: \($author)\n* Branch: \($ref) \($head_ref)\n* Event: \($event)")}')
+          # --fail-with-body: exit non-zero on HTTP 4xx/5xx so the || warning fires
+          curl --silent --fail-with-body --max-time 30 \
+            --request POST \
+            --url https://webexapis.com/v1/messages \
+            --header "Authorization: Bearer $WEBEX_TOKEN" \
+            --header "Content-Type: application/json" \
+            --data "$PAYLOAD" \
+            || echo "::warning::Webex notification failed"

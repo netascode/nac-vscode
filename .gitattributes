@@ -1,0 +1,3 @@
+# Line endings stay LF on Windows too: the end-to-end test checks positions
+# in the fixtures, and Biome expects LF
+* text=auto eol=lf

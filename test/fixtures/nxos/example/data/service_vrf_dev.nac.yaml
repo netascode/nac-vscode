@@ -1,0 +1,11 @@
+nxos:
+  device_groups:
+    - name: SERVICE_VRF_DEV
+      devices:
+        - LEAF1
+        - LEAF2
+      templates: [service_l3]
+      variables:
+        name: DEV
+        vrf_id: 2
+        vlans: []

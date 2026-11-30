@@ -1,0 +1,466 @@
+{
+  "name": "nac",
+  "displayName": "Network as Code",
+  "description": "Validation, completion and hover for Network as Code data files and templates",
+  "version": "0.1.0",
+  "publisher": "netascode",
+  "license": "MPL-2.0",
+  "private": true,
+  "homepage": "https://github.com/netascode/nac-vscode#readme",
+  "bugs": {
+    "url": "https://github.com/netascode/nac-vscode/issues"
+  },
+  "engines": {
+    "vscode": "^1.95.0"
+  },
+  "categories": [
+    "Linters",
+    "Programming Languages"
+  ],
+  "keywords": [
+    "network as code",
+    "nac",
+    "nac-validate",
+    "terraform",
+    "cisco",
+    "yaml",
+    "tftpl"
+  ],
+  "activationEvents": [
+    "onLanguage:yaml",
+    "onLanguage:nac-tftpl",
+    "workspaceContains:**/*.tf",
+    "workspaceContains:**/*.tofu",
+    "workspaceContains:**/.schema.yaml"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "configurationDefaults": {
+      "yaml.customTags": [
+        "!env scalar",
+        "!vault scalar"
+      ]
+    },
+    "configuration": {
+      "title": "Network as Code",
+      "properties": {
+        "nac.files": {
+          "type": "string",
+          "default": "**/*.nac.{yaml,yml}",
+          "description": "Glob of NAC data files, relative to the project, unless their root key is another architecture's. YAML files whose root key is a root key of the schema (e.g. nxos), or named by the module call (yaml_directories, yaml_files), are NAC files too."
+        },
+        "nac.schemaPath": {
+          "type": "string",
+          "default": "",
+          "description": "Schema file. Empty: the schema of the project, like nac-validate (local schema, bundles, installed module)."
+        },
+        "nac.rulesPaths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Rule directories, used with nac.schemaPath.",
+          "scope": "machine-overridable"
+        },
+        "nac.rules.enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Run the semantic rules on each file. Rules are Python code from the workspace or the module, so they only run in a trusted workspace."
+        },
+        "nac.server.command": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Command that starts the Python server (nac-vscode serve). Empty: uvx with the nac-validate version the module pins, nac-vscode of the active Python environment or on PATH, or the bundled nac-validate.",
+          "scope": "machine"
+        },
+        "nac.schema.download": {
+          "type": "boolean",
+          "default": true,
+          "description": "If the project's NAC module is not installed (terraform init or tofu init not run yet), download its schema from the Terraform Registry, for the version the module call allows. Its rules are only used once the module is installed."
+        },
+        "nac.render.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Render templates with the utils provider that terraform init (or tofu init) installed, to find errors in their expressions: unknown functions and variables, HCL syntax. The provider is a binary, so it only runs in a trusted workspace."
+        },
+        "nac.render.providerPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "The terraform-provider-utils binary to render templates with, instead of the one terraform init installed."
+        },
+        "nac.docs.url": {
+          "type": "string",
+          "default": "https://netascode.cisco.com/docs/data_models/index.json",
+          "scope": "machine",
+          "description": "The index of the data model documentation, which says which page documents which key, for the links in hover and the Projects view. It is downloaded once a day and kept for offline use. Empty to turn the links off."
+        },
+        "nac.render.download": {
+          "type": "boolean",
+          "default": false,
+          "scope": "machine",
+          "description": "Before terraform init (or tofu init), download the utils provider from the Terraform Registry to render templates with: the version the lock file or the module's required_providers allow, with its checksum and signature checked like Terraform checks them. Only in trusted workspaces."
+        }
+      }
+    },
+    "commands": [
+      {
+        "command": "nac.restartServer",
+        "title": "Restart Server",
+        "category": "NAC"
+      },
+      {
+        "command": "nac.showOutput",
+        "title": "Show Output",
+        "category": "NAC",
+        "icon": "$(output)"
+      },
+      {
+        "command": "nac.refreshProjects",
+        "title": "Look for Projects Again",
+        "category": "NAC",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "nac.restartProject",
+        "title": "Restart Project's Server",
+        "category": "NAC",
+        "icon": "$(debug-restart)"
+      },
+      {
+        "command": "nac.previewDevice",
+        "title": "Preview Device Configuration",
+        "category": "NAC",
+        "icon": "$(open-preview)"
+      },
+      {
+        "command": "nac.revealInSchema",
+        "title": "Reveal in Schema",
+        "category": "NAC"
+      },
+      {
+        "command": "nac.openDocs",
+        "title": "Open Documentation",
+        "category": "NAC",
+        "icon": "$(book)"
+      },
+      {
+        "command": "nac.findInSchema",
+        "title": "Find in Schema",
+        "category": "NAC",
+        "icon": "$(search)"
+      },
+      {
+        "command": "nac.copySchemaPath",
+        "title": "Copy Data Path",
+        "category": "NAC",
+        "icon": "$(copy)"
+      },
+      {
+        "command": "nac.openSchemaFile",
+        "title": "Open Schema File",
+        "category": "NAC",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "nac.renderDevice",
+        "title": "Render Device Configuration",
+        "category": "NAC",
+        "icon": "$(open-preview)"
+      },
+      {
+        "command": "nac.validateWithCli",
+        "title": "Validate with nac-validate",
+        "category": "NAC",
+        "icon": "$(checklist)"
+      }
+    ],
+    "languages": [
+      {
+        "id": "nac-tftpl",
+        "aliases": [
+          "NAC Template",
+          "nac-tftpl"
+        ],
+        "extensions": [
+          ".yaml.tftpl",
+          ".yml.tftpl"
+        ],
+        "configuration": "./syntaxes/nac-tftpl.language-configuration.json"
+      }
+    ],
+    "snippets": [
+      {
+        "path": "./snippets/terraform.code-snippets"
+      },
+      {
+        "language": "nac-tftpl",
+        "path": "./snippets/nac-tftpl.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "nac-tftpl",
+        "scopeName": "source.nac-tftpl",
+        "path": "./syntaxes/nac-tftpl.tmLanguage.json"
+      }
+    ],
+    "views": {
+      "explorer": [
+        {
+          "id": "nac.projects",
+          "name": "Network as Code",
+          "when": "nac.hasProjects"
+        }
+      ]
+    },
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "nac.restartProject",
+          "when": "false"
+        },
+        {
+          "command": "nac.previewDevice",
+          "when": "false"
+        },
+        {
+          "command": "nac.revealInSchema",
+          "when": "nac.hasProjects && editorLangId =~ /^(yaml|nac-tftpl)$/"
+        },
+        {
+          "command": "nac.findInSchema",
+          "when": "nac.hasProjects"
+        },
+        {
+          "command": "nac.openDocs",
+          "when": "nac.hasProjects && editorLangId =~ /^(yaml|nac-tftpl)$/"
+        },
+        {
+          "command": "nac.copySchemaPath",
+          "when": "false"
+        },
+        {
+          "command": "nac.openSchemaFile",
+          "when": "false"
+        },
+        {
+          "command": "nac.validateWithCli",
+          "when": "nac.hasProjects"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "nac.findInSchema",
+          "when": "view == nac.projects",
+          "group": "navigation@1"
+        },
+        {
+          "command": "nac.refreshProjects",
+          "when": "view == nac.projects",
+          "group": "navigation@2"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "nac.validateWithCli",
+          "when": "view == nac.projects && viewItem == nac.project",
+          "group": "inline"
+        },
+        {
+          "command": "nac.restartProject",
+          "when": "view == nac.projects && viewItem == nac.project",
+          "group": "inline"
+        },
+        {
+          "command": "nac.showOutput",
+          "when": "view == nac.projects && viewItem == nac.project",
+          "group": "inline"
+        },
+        {
+          "command": "nac.previewDevice",
+          "when": "view == nac.projects && viewItem == nac.device",
+          "group": "inline"
+        },
+        {
+          "command": "nac.openDocs",
+          "when": "view == nac.projects && viewItem == nac.schemaNode.docs",
+          "group": "inline"
+        },
+        {
+          "command": "nac.copySchemaPath",
+          "when": "view == nac.projects && viewItem =~ /^nac\\.schemaNode/",
+          "group": "inline"
+        },
+        {
+          "command": "nac.openSchemaFile",
+          "when": "view == nac.projects && viewItem == nac.schemaRoot",
+          "group": "inline"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "nac.renderDevice",
+          "when": "resourceLangId == nac-tftpl",
+          "group": "navigation"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "nac.revealInSchema",
+          "when": "nac.hasProjects && resourceScheme == file && editorLangId =~ /^(yaml|nac-tftpl)$/",
+          "group": "navigation@90"
+        },
+        {
+          "command": "nac.openDocs",
+          "when": "nac.hasProjects && resourceScheme == file && editorLangId =~ /^(yaml|nac-tftpl)$/",
+          "group": "navigation@91"
+        }
+      ]
+    },
+    "taskDefinitions": [
+      {
+        "type": "nac",
+        "required": [
+          "project"
+        ],
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "The project, as the Network as Code view names it, e.g. fabrics/nxos"
+          }
+        }
+      }
+    ],
+    "problemPatterns": [
+      {
+        "name": "nac-validate-error",
+        "regexp": "^\\s+•\\s+(\\S.*?\\.(?:ya?ml|tftpl)):(\\d+)(?::(\\d+))?: (.*)$",
+        "file": 1,
+        "line": 2,
+        "column": 3,
+        "message": 4
+      },
+      {
+        "name": "nac-validate-error-file",
+        "regexp": "^\\s+•\\s+(\\S.*?\\.(?:ya?ml|tftpl)): (.*)$",
+        "file": 1,
+        "message": 2,
+        "kind": "file"
+      },
+      {
+        "name": "nac-validate-warning",
+        "regexp": "^\\s+!\\s+(\\S.*?\\.(?:ya?ml|tftpl)):(\\d+)(?::(\\d+))?: (.*)$",
+        "file": 1,
+        "line": 2,
+        "column": 3,
+        "message": 4
+      },
+      {
+        "name": "nac-validate-warning-file",
+        "regexp": "^\\s+!\\s+(\\S.*?\\.(?:ya?ml|tftpl)): (.*)$",
+        "file": 1,
+        "message": 2,
+        "kind": "file"
+      }
+    ],
+    "problemMatchers": [
+      {
+        "name": "nac-validate-error",
+        "owner": "nac-validate",
+        "source": "nac-validate CLI",
+        "fileLocation": [
+          "autoDetect",
+          "${workspaceFolder}"
+        ],
+        "severity": "error",
+        "pattern": "$nac-validate-error"
+      },
+      {
+        "name": "nac-validate-error-file",
+        "owner": "nac-validate",
+        "source": "nac-validate CLI",
+        "fileLocation": [
+          "autoDetect",
+          "${workspaceFolder}"
+        ],
+        "severity": "error",
+        "pattern": "$nac-validate-error-file"
+      },
+      {
+        "name": "nac-validate-warning",
+        "owner": "nac-validate",
+        "source": "nac-validate CLI",
+        "fileLocation": [
+          "autoDetect",
+          "${workspaceFolder}"
+        ],
+        "severity": "warning",
+        "pattern": "$nac-validate-warning"
+      },
+      {
+        "name": "nac-validate-warning-file",
+        "owner": "nac-validate",
+        "source": "nac-validate CLI",
+        "fileLocation": [
+          "autoDetect",
+          "${workspaceFolder}"
+        ],
+        "severity": "warning",
+        "pattern": "$nac-validate-warning-file"
+      }
+    ]
+  },
+  "scripts": {
+    "compile": "tsc -p .",
+    "bundle": "./scripts/bundle.sh",
+    "build": "npm run compile && npm run bundle",
+    "watch": "./scripts/bundle.sh --watch",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "test": "npm run compile && node --test \"out/test/*.test.js\"",
+    "e2e": "npm run build && node out/test/e2e.js",
+    "vscode:prepublish": "npm run build",
+    "bundle-python": "./scripts/bundle-python.sh",
+    "package": "./scripts/bundle-python.sh && vsce package --no-dependencies"
+  },
+  "dependencies": {
+    "@grpc/grpc-js": "1.14.7",
+    "@grpc/proto-loader": "0.8.1",
+    "@msgpack/msgpack": "3.1.3",
+    "openpgp": "6.3.2",
+    "vscode-jsonrpc": "8.2.1",
+    "vscode-languageclient": "9.0.1",
+    "vscode-languageserver": "9.0.1",
+    "vscode-languageserver-textdocument": "1.0.12",
+    "yaml": "2.8.1"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.8",
+    "@types/node": "20.19.43",
+    "@types/vscode": "1.95.0",
+    "@vscode/vsce": "4.1.1",
+    "esbuild": "0.28.2",
+    "ovsx": "1.4.0",
+    "typescript": "5.9.3"
+  },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "In Restricted Mode, rules (Python code) are not loaded or run, templates are not rendered with the utils provider (a binary), and the workspace's nac.rulesPaths is ignored.",
+      "restrictedConfigurations": [
+        "nac.rulesPaths",
+        "nac.rules.enabled",
+        "nac.render.enabled"
+      ]
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/netascode/nac-vscode"
+  }
+}

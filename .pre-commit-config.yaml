@@ -1,0 +1,41 @@
+# The copies of other repositories in test/fixtures/ are left as they are
+exclude: ^test/fixtures/
+
+repos:
+  - repo: local
+    hooks:
+      - id: license-headers
+        name: Check license headers
+        entry: ./scripts/license-headers.sh
+        language: script
+        types_or: [ts, python, shell]
+
+      - id: biome
+        name: Biome
+        entry: npx biome check --write --no-errors-on-unmatched --files-ignore-unknown=true
+        language: system
+        types_or: [ts, json]
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.2
+    hooks:
+      - id: ruff-check
+        args: [--fix, --exit-non-zero-on-fix]
+      - id: ruff-format
+
+  - repo: local
+    hooks:
+      - id: ty
+        name: ty
+        entry: uv run --project python ty check python
+        language: system
+        types: [python]
+        pass_filenames: false
+
+  - repo: https://github.com/PyCQA/bandit
+    rev: 1.9.4
+    hooks:
+      - id: bandit
+        additional_dependencies: ['bandit[toml]']
+        args: ['-c', 'python/pyproject.toml', '-r', 'python/nac_vscode/']
+        exclude: ^python/tests/

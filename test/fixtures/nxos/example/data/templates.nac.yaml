@@ -1,0 +1,45 @@
+nxos:
+  templates:
+    - name: global
+      type: file
+      file: templates/global.yaml.tftpl
+
+    - name: underlay_ospf
+      type: file
+      file: templates/underlay_ospf.yaml.tftpl
+
+    - name: underlay_ip
+      type: file
+      file: templates/underlay_ip.yaml.tftpl
+
+    - name: underlay_isis
+      type: file
+      file: templates/underlay_isis.yaml.tftpl
+
+    - name: underlay_multicast
+      type: file
+      file: templates/underlay_multicast.yaml.tftpl
+
+    - name: overlay_bgp
+      type: file
+      file: templates/overlay_bgp.yaml.tftpl
+
+    - name: overlay_vxlan
+      type: file
+      file: templates/overlay_vxlan.yaml.tftpl
+
+    - name: overlay_ingress_replication
+      type: file
+      file: templates/overlay_ingress_replication.yaml.tftpl
+
+    - name: underlay_vpc
+      type: file
+      file: templates/underlay_vpc.yaml.tftpl
+
+    - name: service_l2
+      type: file
+      file: templates/service_l2.yaml.tftpl
+
+    - name: service_l3
+      type: file
+      file: templates/service_l3.yaml.tftpl

@@ -1,0 +1,37 @@
+# Please see the documentation for all configuration options:
+# https://help.github.com/github/administering-a-repository/configuration-options-for-dependency-updates
+version: 2
+updates:
+  - package-ecosystem: 'github-actions'
+    directory: '/'
+    schedule:
+      interval: 'daily'
+    cooldown:
+      default-days: 3
+
+  - package-ecosystem: 'npm'
+    directory: '/'
+    schedule:
+      interval: 'daily'
+    cooldown:
+      default-days: 3
+    ignore:
+      # The lowest VS Code version the extension supports (engines.vscode)
+      - dependency-name: '@types/vscode'
+      # The Node.js major version of that VS Code (Node.js 20 for VS Code 1.95)
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
+
+  # Native uv support updates pyproject.toml and uv.lock in the same pull request
+  - package-ecosystem: 'uv'
+    directory: '/python'
+    schedule:
+      interval: 'daily'
+    allow:
+      - dependency-type: 'all'
+    cooldown:
+      default-days: 3
+      # Maintained by us, so new releases are picked up right away
+      exclude:
+        - 'nac-validate'
+        - 'nac-yaml'
