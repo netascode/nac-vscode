@@ -241,7 +241,10 @@ test("the provider downloaded, checked and kept", async () => {
   assert.equal(downloaded?.version, "2.4.0", messages.join("\n"));
   assert.equal(path.basename(downloaded!.binary), "terraform-provider-utils_v2.4.0");
   assert.deepEqual(readFileSync(downloaded!.binary), fake.releases.get("2.4.0")!.binary);
-  assert.equal(statSync(downloaded!.binary).mode & 0o111, 0o111);
+  if (process.platform !== "win32") {
+    // Windows file modes have no executable bits
+    assert.equal(statSync(downloaded!.binary).mode & 0o111, 0o111);
+  }
   // Kept: listed again, but not downloaded again
   fake.requests.length = 0;
   assert.deepEqual(await downloadProvider(options), downloaded);

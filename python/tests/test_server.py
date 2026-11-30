@@ -12,6 +12,7 @@ import pytest
 
 from nac_vscode.rpc import read_message, write_message
 from nac_vscode.server import Server
+from nac_vscode.workspace import normalize
 
 SCHEMA = """
 nxos: include('nxos', required=False)
@@ -323,9 +324,9 @@ def test_workspace_files_in_merge_order(module: Path, tmp_path: Path) -> None:
     )
     assert server.workspace_files(None) == {
         "files": [
-            {"path": str(data / "a.yaml"), "parses": False},
-            {"path": str(data / "b" / "z.yaml"), "parses": True},
-            {"path": str(extra), "parses": True},
+            {"path": normalize(data / "a.yaml"), "parses": False},
+            {"path": normalize(data / "b" / "z.yaml"), "parses": True},
+            {"path": normalize(extra), "parses": True},
         ]
     }
 
