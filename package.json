@@ -435,7 +435,7 @@
     "openpgp": "6.3.2",
     "vscode-jsonrpc": "8.2.1",
     "vscode-languageclient": "9.0.1",
-    "vscode-languageserver": "9.0.1",
+    "vscode-languageserver": "11.0.2",
     "vscode-languageserver-textdocument": "1.0.12",
     "yaml": "2.8.1"
   },
