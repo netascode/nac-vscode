@@ -13,6 +13,7 @@ import {
   effectiveDocument,
   effectiveHover,
 } from "../src/server/effective";
+import { comparablePath } from "../src/server/files";
 
 const ROOT = path.resolve("/project");
 const A = path.join(ROOT, "data", "a.nac.yaml");
@@ -142,4 +143,22 @@ test("inlay hint of a map's defaults", () => {
     defaults: [...hint.defaults, { key: "servers", value: ["a", "b"] }, { key: "enabled", value: true }],
   };
   assert.equal(defaultHintText(many).label, "mtu: 1500, hostname: switch, servers: [a, b] +1");
+});
+
+test("the hovered file is this file also when Python's path differs in case (Windows)", () => {
+  // Python's paths are case-folded on Windows (os.path.normcase), the editor's needn't be
+  const lower = "d:\\project\\data\\a.nac.yaml";
+  const effective = scalar(
+    [source(lower, 2, false, 1500), source("d:\\project\\data\\b.nac.yaml", 2, true, 9216)],
+    9216,
+  );
+  const hover = effectiveHover(effective, "D:\\project\\data\\a.nac.yaml", "D:\\project", "win32");
+  assert.match(hover ?? "", /\nOverrides this file \(`1500`\)$/);
+  // Elsewhere, case matters
+  assert.doesNotMatch(effectiveHover(effective, "/project/data/A.nac.yaml", "/project", "linux") ?? "", /this file/);
+});
+
+test("paths as Python compares them", () => {
+  assert.equal(comparablePath("D:\\Project\\Data\\a.nac.yaml", "win32"), "d:\\project\\data\\a.nac.yaml");
+  assert.equal(comparablePath("/Project/a.nac.yaml", "linux"), "/Project/a.nac.yaml");
 });

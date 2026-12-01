@@ -34,7 +34,7 @@ import { contextAt, type DataPath, nodeAt } from "./cursor";
 import { Docs, type DocsSource } from "./docs";
 import { defaultHintText, effectiveDocument, effectiveHover } from "./effective";
 import { hoverText, keyItems, memberItems, nameHover, nameItems, valueItems } from "./features";
-import { dataPaths, NacFiles } from "./files";
+import { comparablePath, dataPaths, NacFiles } from "./files";
 import { codeActions, renameEdit, scalarAt } from "./fixes";
 
 import { candidates, findPin, MIN_NAC_VALIDATE, type Pin, readManifest, supportsApi } from "./launch";
@@ -889,19 +889,13 @@ async function validateWorkspace(server: PythonServer): Promise<void> {
 
 /** The URI of a file: of its open document if any, as VS Code spells it. */
 function uriOf(file: string): string {
-  const key = comparable(file);
+  const key = comparablePath(file);
   for (const document of documents.all()) {
-    if (document.uri.startsWith("file:") && comparable(fileURLToPath(document.uri)) === key) {
+    if (document.uri.startsWith("file:") && comparablePath(fileURLToPath(document.uri)) === key) {
       return document.uri;
     }
   }
   return pathToFileURL(file).href;
-}
-
-/** A path as Python compares it: absolute, and case-folded on Windows. */
-function comparable(file: string): string {
-  const resolved = path.resolve(file);
-  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
 }
 
 function lspDiagnostic(diagnostic: PythonDiagnostic): Diagnostic {

@@ -9,6 +9,7 @@ import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { type DataPath, dottedPath } from "./cursor";
+import { comparablePath } from "./files";
 import type { FileRange } from "./python";
 
 /** A file that sets the value at a place, in merge order. */
@@ -40,10 +41,17 @@ const LISTED = 5;
  * The part of the hover of a key that tells its effective value, if there is
  * more to tell than the file shows: another file sets the value too, or it
  * equals its default. `file` is the hovered file, `root` the project's
- * directory, which file names are shown relative to.
+ * directory, which file names are shown relative to; `platform` says how
+ * paths compare.
  */
-export function effectiveHover(effective: EffectiveValue, file: string, root: string | undefined): string | undefined {
-  const here = (s: EffectiveSource) => path.resolve(s.path) === path.resolve(file);
+export function effectiveHover(
+  effective: EffectiveValue,
+  file: string,
+  root: string | undefined,
+  platform: NodeJS.Platform = process.platform,
+): string | undefined {
+  // Python's paths are case-folded on Windows
+  const here = (s: EffectiveSource) => comparablePath(s.path, platform) === comparablePath(file, platform);
   if (effective.kind === "scalar") {
     const kept = effective.sources.find((s) => s.kept);
     const others = effective.sources.filter((s) => !s.kept);
