@@ -14,7 +14,8 @@
   data, the files that set it, and the defaults of keys that aren't set;
   ``workspace/defaultHints`` the defaults of the keys each map of a file
   doesn't set; ``workspace/lenses`` the items of a file that can be
-  referred to by name, and its devices.
+  referred to by name, and its devices; ``workspace/referenceRanges``
+  where a file's values refer to items by name.
 - ``references/at`` returns the definitions and usages of a reference or
   reference target, ``references/choices`` the names of a kind,
   ``references/occurrences`` every place a name is written, for renaming.
@@ -73,6 +74,7 @@ class Server:
             "workspace/effective": self.workspace_effective,
             "workspace/defaultHints": self.workspace_default_hints,
             "workspace/lenses": self.workspace_lenses,
+            "workspace/referenceRanges": self.workspace_reference_ranges,
             "references/choices": self.references_choices,
             "references/occurrences": self.references_occurrences,
             "template/validate": self.template_validate,
@@ -256,6 +258,10 @@ class Server:
     def workspace_lenses(self, params: dict[str, Any]) -> dict[str, Any]:
         """The items of a file that can be referred to by name, and its devices."""
         return self._workspace().lens_items(params["path"], self.arch)
+
+    def workspace_reference_ranges(self, params: dict[str, Any]) -> dict[str, Any]:
+        """Where a file's values refer to items by name, for semantic highlighting."""
+        return {"ranges": self._workspace().reference_ranges(params["path"])}
 
     def references_at(self, params: dict[str, Any]) -> dict[str, Any] | None:
         return self._workspace().references_at(

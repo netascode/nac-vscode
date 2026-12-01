@@ -98,6 +98,14 @@ Above each device, **Render configuration** opens its rendered configuration, wh
 
 `nac.codeLens.enabled` turns them off, and `editor.codeLens` turns all code lenses on and off.
 
+## Completion of new list items
+
+In a new list item (`- `), completion offers its primary key first and preselected. Below it, an entry such as **name, url** inserts all the item's required keys at once, each a tab stop: press **Tab** to go from one value to the next. A required list starts with its first item, and a required map with an indented line.
+
+## Semantic highlighting
+
+Values that refer to an item by name, such as the templates of a device group or the `use_vrf` of a server, are highlighted like variables, so they look different from other strings. The token type is `nacReference`; to give it a color of its own, add it to `editor.semanticTokenColorCustomizations`, e.g. `"rules": {"nacReference": "#4FC1FF"}`. Highlighting needs a theme with semantic highlighting, which the default themes have, and `editor.semanticHighlighting.enabled`.
+
 
 ## Projects view
 
@@ -124,6 +132,8 @@ The extension checks a template before rendering it:
 An interpolation in a field that takes no variables is a warning, as what it renders to isn't known. Some parts aren't checked: keys made by interpolations (`${name}:`), YAML made by functions (`indent()`, `jsonencode()`), and directives in the middle of a line.
 
 Templates render into the part of the schema that the module's `nac/manifest.yaml` names (`templates.file.root`), by default the configuration of a device.
+
+Inside `${ }` and `%{ }`, completion offers the variables of the devices a template applies to, `GLOBAL`, `DEVICE` and `DEVICES`, and the functions of the utils provider. While you type a function's arguments, signature help shows its parameters and their types, with the current one highlighted, e.g. `join(separator: string, lists...: list of string)`. The hover of a function shows the same and what the function does.
 
 ### Rendering with the utils provider
 

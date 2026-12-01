@@ -25,6 +25,8 @@ import {
   ProposedFeatures,
   type Range,
   ResponseError,
+  type SemanticTokens,
+  SemanticTokensBuilder,
   SymbolKind,
   TextDocumentSyncKind,
   TextDocuments,
@@ -35,7 +37,16 @@ import { TextDocument } from "vscode-languageserver-textdocument";
 import { contextAt, type DataPath, nodeAt } from "./cursor";
 import { Docs, type DocsSource } from "./docs";
 import { defaultHintText, defaultsHover, effectiveDocument, effectiveHover, startsWith } from "./effective";
-import { hoverText, keyItems, memberItems, nameHover, nameItems, valueItems } from "./features";
+import {
+  hoverText,
+  keyItems,
+  memberItems,
+  nameHover,
+  nameItems,
+  requiredKeysItem,
+  signatureHelp,
+  valueItems,
+} from "./features";
 import { comparablePath, dataPaths, NacFiles } from "./files";
 import { codeActions, renameEdit, scalarAt } from "./fixes";
 
@@ -64,7 +75,7 @@ import {
 import type { DownloadedModule, ModuleWithoutSchema } from "./registry";
 import { type RenderedDevice, type RenderInputs, renderDevice, renderDiagnostic, renderForTemplate } from "./render";
 import { extensionRoot } from "./root";
-import { expressionAt, maskTemplate, memberAt } from "./template";
+import { callAt, expressionAt, maskTemplate, memberAt } from "./template";
 import { isLocalSource, moduleCalls } from "./terraform";
 
 export interface InitializationOptions {
@@ -224,11 +235,14 @@ connection.onInitialize((params): InitializeResult => {
   ready = start(rootPath);
   inlayHintRefresh = params.capabilities.workspace?.inlayHint?.refreshSupport === true;
   codeLensRefresh = params.capabilities.workspace?.codeLens?.refreshSupport === true;
+  semanticTokensRefresh = params.capabilities.workspace?.semanticTokens?.refreshSupport === true;
   return {
     capabilities: {
       textDocumentSync: TextDocumentSyncKind.Incremental,
       completionProvider: { triggerCharacters: [" "] },
       hoverProvider: true,
+      // In `${ }` and `%{ }` of templates, for the arguments of functions
+      signatureHelpProvider: { triggerCharacters: ["(", ","] },
       documentSymbolProvider: true,
       definitionProvider: true,
       referencesProvider: true,
@@ -237,6 +251,8 @@ connection.onInitialize((params): InitializeResult => {
       inlayHintProvider: options.defaultHints === true,
       codeLensProvider: options.codeLens !== false ? { resolveProvider: true } : undefined,
       workspaceSymbolProvider: true,
+      // Values that refer to items by name, so they look different from other strings
+      semanticTokensProvider: { legend: { tokenTypes: TOKEN_TYPES, tokenModifiers: [] }, full: true },
     },
   };
 });
@@ -682,9 +698,36 @@ connection.onRequest(
   },
 );
 
-// Whether the client asks for inlay hints and code lenses again when told to
+// Whether the client asks for inlay hints, code lenses and semantic tokens again when told to
 let inlayHintRefresh = false;
 let codeLensRefresh = false;
+let semanticTokensRefresh = false;
+
+/** The semantic token types: `nacReference` (package.json), a value that refers to an item by name. */
+const TOKEN_TYPES = ["nacReference"];
+
+connection.languages.semanticTokens.on((params) =>
+  orEmpty(semanticTokens(params.textDocument.uri), { data: [] } satisfies SemanticTokens),
+);
+
+/** The semantic tokens of a data file: its values that refer to items by name, e.g. the templates of a device group. */
+async function semanticTokens(uri: string): Promise<SemanticTokens> {
+  const found = await nacDocument(uri);
+  if (!found || !workspace || isTemplate(found[0])) {
+    return { data: [] };
+  }
+  const [, server] = found;
+  await sendNow(server, uri);
+  if (!sent.has(uri)) {
+    return { data: [] };
+  }
+  const { ranges } = await server.workspaceReferenceRanges(fileURLToPath(uri));
+  const builder = new SemanticTokensBuilder();
+  for (const range of ranges) {
+    builder.push(range.line, range.character, range.length, 0, 0);
+  }
+  return builder.build();
+}
 
 /** What a code lens of the references of an item resolves with. */
 interface ReferencesLens {
@@ -939,6 +982,10 @@ async function flush(): Promise<void> {
     // So do the references of a file's items
     if (codeLensRefresh && options.codeLens !== false) {
       void connection.sendRequest(CodeLensRefreshRequest.type).catch(() => undefined);
+    }
+    // A file's references are known once the model is merged
+    if (semanticTokensRefresh) {
+      void connection.languages.semanticTokens.refresh().catch(() => undefined);
     }
     // What templates render to depends on the data, e.g. their variables
     if (renderBinary && documentsToSend.some((d) => !isTemplate(d))) {
@@ -1215,6 +1262,14 @@ function locations(ranges: FileRange[]): Location[] {
 
 connection.onCompletion((params) => orEmpty(completion(params.textDocument.uri, params.position), []));
 connection.onHover((params) => orEmpty(hover(params.textDocument.uri, params.position), null));
+connection.onSignatureHelp((params) => {
+  // Templates only: no other text calls functions
+  const document = documents.get(params.textDocument.uri);
+  const expression =
+    document && isTemplate(document) ? expressionAt(document.getText(), document.offsetAt(params.position)) : undefined;
+  const call = expression ? callAt(expression.before) : undefined;
+  return call ? signatureHelp(call) : null;
+});
 connection.onDocumentSymbol((params) => orEmpty(outline(params.textDocument.uri), []));
 
 /** The result, or `empty` if the request failed, e.g. as the Python server stopped. */
@@ -1260,7 +1315,11 @@ async function completion(uri: string, position: { line: number; character: numb
     // In a new list item, the primary key comes first
     const list =
       context.listItem && context.siblings.length === 0 ? await server.schemaAt(context.path.slice(0, -1)) : null;
-    return keyItems(context, info, line, character, firstField(list?.primaryKey));
+    const first = firstField(list?.primaryKey);
+    const items = keyItems(context, info, line, character, first);
+    // Also the whole item at once, with all its required keys
+    const all = requiredKeysItem(context, info, line, first);
+    return all ? [...items, all] : items;
   }
   // A value, or an item of a list of scalars (`- ` with a value), with the
   // names a reference can take

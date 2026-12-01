@@ -212,6 +212,11 @@ export class PythonServer {
     return this.request("workspace/defaultHints", { path });
   }
 
+  /** Where a file's values refer to items by name, in the order of the file. */
+  workspaceReferenceRanges(path: string): Promise<{ ranges: { line: number; character: number; length: number }[] }> {
+    return this.request("workspace/referenceRanges", { path });
+  }
+
   referencesOccurrences(path: string, dataPath: DataPath, newName?: string): Promise<Occurrences | null> {
     return this.request("references/occurrences", { path, dataPath, newName });
   }
