@@ -330,6 +330,28 @@ async function main(): Promise<void> {
   const leaf1Hover = ((await client.hover(inventory, leaf1Line, nameColumn + 1))!.contents as MarkupContent).value;
   assert.match(leaf1Hover, /\*\*Defaults of keys this item doesn't set:\*\* `managed: true`/);
 
+  // Semantic tokens: the template names of the FABRIC device group refer to templates
+  const tokens = await client.connection.sendRequest<{ data: number[] } | null>("textDocument/semanticTokens/full", {
+    textDocument: { uri: pathToFileURL(inventory).href },
+  });
+  const absolute: [number, number, number][] = [];
+  for (let i = 0, line = 0, character = 0; i < (tokens?.data.length ?? 0); i += 5) {
+    const [deltaLine, deltaStart, length] = tokens!.data.slice(i, i + 3);
+    line += deltaLine;
+    character = deltaLine ? deltaStart : character + deltaStart;
+    absolute.push([line, character, length]);
+  }
+  const underlayRef = text.split("\n").findIndex((l) => l.trim() === "- underlay_ip");
+  assert.ok(
+    absolute.some(
+      ([line, character, length]) =>
+        line === underlayRef &&
+        character === text.split("\n")[underlayRef].indexOf("underlay_ip") &&
+        length === "underlay_ip".length,
+    ),
+    JSON.stringify(absolute),
+  );
+
   // Workspace symbols: devices and other named items of all data files
   const found = await client.connection.sendRequest<
     { name: string; containerName?: string; location: { uri: string } }[] | null
@@ -388,6 +410,9 @@ async function main(): Promise<void> {
   const preselected = itemKeys.filter((k) => k.preselect).map((k) => k.label);
   assert.deepEqual(preselected, ["name"]);
   assert.equal([...itemKeys].sort((a, b) => a.sortText!.localeCompare(b.sortText!))[0].label, "name");
+  // Or the whole item, with all its required keys
+  const required = itemKeys.find((k) => k.label === "name, url");
+  assert.equal((required?.textEdit as { newText: string } | undefined)?.newText, "name: $1\n      url: $2$0");
   const cliTemplates = keys.find((k) => k.label === "cli_templates");
   assert.match((cliTemplates!.textEdit as { newText: string }).newText, /^cli_templates:\n {8}- name: \$0$/);
   // As is: VS Code would otherwise add the line's indentation once more
@@ -610,7 +635,20 @@ async function main(): Promise<void> {
   await client.change(ospf, ospfText);
   const tryLine = ospfText.split("\n").findIndex((l) => l.includes("try(underlay_bfd"));
   const tryHover = await client.hover(ospf, tryLine, ospfText.split("\n")[tryLine].indexOf("try") + 1);
-  assert.match((tryHover!.contents as MarkupContent).value, /\*\*try\(\)\*\*: function/);
+  assert.match((tryHover!.contents as MarkupContent).value, /^```\ntry\(expressions\.\.\.: expression closure\)\n```/);
+  // Signature help of a function's arguments
+  const [callText, callLine, callChar] = withLine(ospfText, "  ospf: true", '  hostname: ${join(", ", ');
+  await client.change(ospf, callText);
+  const help = await client.connection.sendRequest<{
+    signatures: { label: string }[];
+    activeParameter?: number;
+  } | null>("textDocument/signatureHelp", {
+    textDocument: { uri: pathToFileURL(ospf).href },
+    position: { line: callLine, character: callChar },
+  });
+  assert.equal(help?.signatures[0].label, "join(separator: string, lists...: list of string)");
+  assert.equal(help?.activeParameter, 1);
+  await client.change(ospf, ospfText);
   const routingLine = ospfText.split("\n").findIndex((l) => l.startsWith("routing:"));
   const routingHover = await client.hover(ospf, routingLine, 2);
   assert.match((routingHover!.contents as MarkupContent).value, /^\*\*routing\*\*: map/);

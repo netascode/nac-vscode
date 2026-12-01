@@ -850,3 +850,24 @@ def test_no_lenses_of_a_kind_nothing_refers_to(tmp_path: Path) -> None:
     )
     assert found["targets"] == []
     assert [d["name"] for d in found["devices"]] == ["leaf1"]
+
+
+def test_reference_ranges(server: Server, project: Path) -> None:
+    def ranges(name: str) -> list[tuple[int, int, int]]:
+        found = server.workspace_reference_ranges({"path": file(project, name)})
+        return [(r["line"], r["character"], r["length"]) for r in found["ranges"]]
+
+    # `- base` of the device's templates; the template's own name is no reference
+    assert ranges("inventory.yaml") == [(5, 10, 4)]
+    assert ranges("templates.yaml") == []
+    # In a flow list, and quoted, with the quotes
+    server.workspace_update(
+        {
+            "path": file(project, "inventory.yaml"),
+            "text": INVENTORY.replace(
+                "      templates:\n        - base\n",
+                '      templates: [base, "extra"]\n',
+            ),
+        }
+    )
+    assert ranges("inventory.yaml") == [(4, 18, 4), (4, 24, 7)]

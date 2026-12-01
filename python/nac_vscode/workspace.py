@@ -736,6 +736,35 @@ class Workspace:
 
     # References
 
+    def reference_ranges(self, path: str | Path) -> list[dict[str, Any]]:
+        """Where a file's values refer to items by name, e.g. the templates
+        of a device group, for semantic highlighting: the line, character and
+        length of each value, in the order of the file.
+
+        A value that isn't on one line, e.g. a folded scalar, is left out.
+        """
+        merged = self._merge()
+        file = self.files.get(normalize(path))
+        if (
+            merged is None
+            or file is None
+            or file.document is None
+            or file.yaml_error is not None
+        ):
+            return []
+        result = []
+        for reference in merged.index.references:
+            for origin in merged.result.origins.get(tuple(reference.path)) or []:
+                if origin.source != file.path or not origin.path:
+                    continue
+                found = _value_range(file.document, file.lines, origin.path)
+                if found is not None:
+                    result.append(found)
+        return sorted(
+            {(r["line"], r["character"]): r for r in result}.values(),
+            key=lambda r: (r["line"], r["character"]),
+        )
+
     def references_at(
         self, path: str | Path, file_path: Sequence[Any]
     ) -> dict[str, Any] | None:
@@ -965,6 +994,38 @@ class Workspace:
                 path.append(segment)
                 value = value[segment]
         return tuple(path)
+
+
+def _value_range(
+    document: Any, lines: list[str], path: Sequence[Any]
+) -> dict[str, int] | None:
+    """The line, character and length of the scalar at a path of a document,
+    with its quotes, if it is on one line."""
+    parent = _get(document, path[:-1])
+    last = path[-1]
+    try:
+        if isinstance(parent, CommentedSeq) and isinstance(last, int):
+            line, character = parent.lc.item(last)
+        elif isinstance(parent, CommentedMap):
+            line, character = parent.lc.value(last)
+        else:
+            return None
+    except (KeyError, IndexError, TypeError):
+        return None
+    if line >= len(lines):
+        return None
+    text = lines[line]
+    if character < len(text) and text[character] in "\"'":
+        end = text.find(text[character], character + 1)
+        if end < 0:
+            return None
+        length = end + 1 - character
+    else:
+        value = str(_get(document, path))
+        if text[character : character + len(value)] != value:
+            return None
+        length = len(value)
+    return {"line": line, "character": character, "length": length}
 
 
 def _positions_as_0(path: Sequence[Any]) -> KeyPath:

@@ -5,15 +5,15 @@ Validation, completion and hover for [Network as Code](https://netascode.cisco.c
 ## Features
 
 - **Errors as you type:** YAML syntax and schema errors at the key they belong to, and errors that only show once all data files are merged, such as references to names that aren't defined or keys that must be unique across files.
-- **Completion** of keys and values, required keys first, with allowed values and defaults.
+- **Completion** of keys and values, required keys first, with allowed values and defaults. In a new list item, one completion inserts all its required keys at once.
 - **Hover:** type, limits, allowed values, the default from the module's `defaults.yaml`, and a link to the key's page of the [data model documentation](https://netascode.cisco.com/docs/data_models/overview/).
 - **Effective value:** the hover of a key set in several data files says which value is kept once they're merged, and which it overrides, and when a value equals its default. **NAC: Show Effective Value** opens the merged value at the cursor, with the files that set it and the defaults of the keys that aren't set.
-- **References:** go to definition, find all usages, and rename (**F2**) a name across files.
+- **References:** go to definition, find all usages, and rename (**F2**) a name across files. Values that refer to an item by name are highlighted differently from other strings.
 - **Quick fixes** for misspelt values, keys and references, missing required keys, and `# nac-validate: ignore[...]` comments for rule violations.
 - **Defaults:** the hover of a map's first line lists the defaults of the keys it doesn't set, once all data files are merged; `nac.inlayHints.defaults` also shows them as inlay hints.
 - **Outline** of each file, with list items named by their primary key (`devices › LEAF1`), and **Go to Symbol in Workspace** (**Ctrl+T** / **Cmd+T**) across all data files: devices, VRFs, interfaces and other items named by their key.
 - **Semantic rules** (optional): the module's rules on the merged data.
-- **Templates** (`*.yaml.tftpl`): highlighting, and the YAML around `%{ }` and `${ }` checked against the schema, with completion of variables and functions inside `${ }`.
+- **Templates** (`*.yaml.tftpl`): highlighting, and the YAML around `%{ }` and `${ }` checked against the schema, with completion of variables and functions inside `${ }`, and the parameters of a function as you type its arguments.
 - **Rendering:** with the Terraform utils provider, templates are rendered for each device like `terraform plan` does, and **NAC: Render Device Configuration** previews a device's configuration as you edit.
 - **Projects view** in the Explorer: the schema, data files, templates and devices of each project, as the extension sees them, with **Schema Details** of the selected key below it.
 - **Code lenses:** the references of each item other data refers to by name, **Render configuration** above each device, and the devices a template applies to.

@@ -180,3 +180,45 @@ export function memberAt(before: string): Member | undefined {
   const name = /(^|[^\w.-])([A-Za-z_][\w-]*)?$/.exec(before);
   return name ? { kind: "name", prefix: name[2] ?? "" } : undefined;
 }
+
+export interface Call {
+  /** The function called, e.g. `join`. */
+  name: string;
+  /** Which of its arguments the cursor is in, from 0. */
+  argument: number;
+}
+
+/**
+ * The innermost function call the end of an expression is in, e.g. `join`
+ * and argument 1 for `join(", ", ` — for signature help. Commas in strings
+ * and in brackets of an argument, e.g. a list, don't separate arguments.
+ */
+export function callAt(before: string): Call | undefined {
+  // Open brackets, with the function name of each parenthesis that is a call
+  const open: { bracket: string; name?: string; commas: number }[] = [];
+  let i = 0;
+  while (i < before.length) {
+    const c = before[i];
+    if (c === '"') {
+      const end = stringEnd(before, i + 1);
+      if (end < 0) {
+        // In a string being typed: still in its call's argument
+        break;
+      }
+      i = end;
+      continue;
+    }
+    if (c === "(" || c === "[" || c === "{") {
+      const name = c === "(" ? /([A-Za-z_][\w-]*)\s*$/.exec(before.slice(0, i))?.[1] : undefined;
+      open.push({ bracket: c, name, commas: 0 });
+    } else if (c === ")" || c === "]" || c === "}") {
+      open.pop();
+    } else if (c === "," && open.length) {
+      open[open.length - 1].commas++;
+    }
+    i++;
+  }
+  // Inside a list or parentheses of an argument, still in that argument
+  const call = [...open].reverse().find((o) => o.bracket === "(" && o.name);
+  return call?.name ? { name: call.name, argument: call.commas } : undefined;
+}

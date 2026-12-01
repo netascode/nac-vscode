@@ -130,6 +130,13 @@
         }
       }
     },
+    "semanticTokenTypes": [
+      {
+        "id": "nacReference",
+        "superType": "variable",
+        "description": "A value of Network as Code data that refers to an item by name, e.g. a template of a device group."
+      }
+    ],
     "commands": [
       {
         "command": "nac.restartServer",

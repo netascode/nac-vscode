@@ -97,6 +97,8 @@ FUNCTIONS = sorted(
         "anytrue",
         "one",
         "sum",
+        "base64encode",
+        "base64decode",
         "fail",
     ]
 )

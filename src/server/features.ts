@@ -9,11 +9,15 @@ import {
   InsertTextFormat,
   InsertTextMode,
   MarkupKind,
+  type ParameterInformation,
   Range,
+  type SignatureHelp,
 } from "vscode-languageserver";
 
 import type { CursorContext } from "./cursor";
 import type { SchemaChild, SchemaInfo, TemplateContext } from "./python";
+import { type FunctionParameter, SIGNATURES } from "./signatures";
+import type { Call } from "./template";
 
 /**
  * Completion of the keys a map can have. `first` is the key offered first and
@@ -80,16 +84,61 @@ export function valueItems(
   return [...values, ...references];
 }
 
-function insertText(child: SchemaChild, indent: string): string {
+/**
+ * A new list item with all its required keys, e.g. `name: `, `url: ` and
+ * `managed: ` of a device, each a tab stop: offered where a new list item
+ * starts (`- `) if it has more than one. `first` is its primary key, which
+ * comes first.
+ */
+export function requiredKeysItem(
+  context: CursorContext,
+  info: SchemaInfo,
+  line: number,
+  first?: string,
+): CompletionItem | undefined {
+  if (context.kind !== "key" || !context.listItem || context.siblings.length || context.colon || !info.children) {
+    return undefined;
+  }
+  // The primary key first, then in the order of the schema
+  const children = info.children
+    .filter((c) => c.required || c.key === first)
+    .sort((a, b) => Number(b.key === first) - Number(a.key === first));
+  if (children.length < 2) {
+    return undefined;
+  }
+  // The keys of the item are below its first key, their children indented below them
+  const keyIndent = " ".repeat(context.start);
+  const childIndent = " ".repeat(context.start + 2);
+  const text = children.map((child, index) => insertText(child, childIndent, `$${index + 1}`)).join(`\n${keyIndent}`);
+  const keys = children.map((c) => c.key);
+  return {
+    label: keys.join(", "),
+    kind: CompletionItemKind.Snippet,
+    detail: "New item with its required keys",
+    documentation: {
+      kind: MarkupKind.Markdown,
+      value: `Inserts the keys the item needs, each a tab stop: ${keys.map((k) => `\`${k}\``).join(", ")}`,
+    },
+    // After the primary key, before the other required keys (1 and their index)
+    sortText: "1",
+    filterText: keys.join(" "),
+    insertTextFormat: InsertTextFormat.Snippet,
+    insertTextMode: InsertTextMode.asIs,
+    textEdit: { range: Range.create(line, context.start, line, context.end), newText: `${text}$0` },
+  };
+}
+
+/** A key and what its value starts with; the cursor goes to `stop`, a snippet tab stop. */
+function insertText(child: SchemaChild, indent: string, stop = "$0"): string {
   if (child.kinds.includes("scalar")) {
-    return `${child.key}: $0`;
+    return `${child.key}: ${stop}`;
   }
   if (child.kinds.includes("list")) {
     // A list of items with a primary key starts with it: `- name: `
     const key = child.primaryKey?.split(",")[0].trim();
-    return key ? `${child.key}:\n${indent}- ${key}: $0` : `${child.key}:\n${indent}- $0`;
+    return key ? `${child.key}:\n${indent}- ${key}: ${stop}` : `${child.key}:\n${indent}- ${stop}`;
   }
-  return `${child.key}:\n${indent}$0`;
+  return `${child.key}:\n${indent}${stop}`;
 }
 
 // The limits at the end of a summary, e.g. " (min 0, max 10)" of "integer (min 0, max 10)"
@@ -184,7 +233,8 @@ export function nameItems(context: TemplateContext, range: Range): CompletionIte
     ...context.functions.map((f, index) => ({
       label: f,
       kind: CompletionItemKind.Function,
-      detail: "function",
+      detail: SIGNATURES[f] ? signature(f).label : "function",
+      documentation: SIGNATURES[f] ? { kind: MarkupKind.Markdown, value: SIGNATURES[f].description } : undefined,
       sortText: `2${String(index).padStart(4, "0")}`,
       insertTextFormat: InsertTextFormat.Snippet,
       textEdit: { range, newText: `${f}($1)` },
@@ -213,5 +263,55 @@ export function nameHover(name: string, context: TemplateContext): string | unde
   if (builtin) {
     return `**${name}**: ${builtin.description}`;
   }
-  return context.functions.includes(name) ? `**${name}()**: function of the renderer` : undefined;
+  if (!context.functions.includes(name)) {
+    return undefined;
+  }
+  return SIGNATURES[name]
+    ? `\`\`\`\n${signature(name).label}\n\`\`\`\n\n${SIGNATURES[name].description}`
+    : `**${name}()**: function of the renderer`;
+}
+
+/**
+ * The signature help of a call of a template function: its parameters, the
+ * one of the argument at the cursor highlighted. Any further arguments are
+ * of the last parameter of a function like `join(separator, lists...)`.
+ */
+export function signatureHelp(call: Call): SignatureHelp | null {
+  const found = SIGNATURES[call.name];
+  if (!found) {
+    return null;
+  }
+  const { label, parameters } = signature(call.name);
+  const last = found.params.length;
+  return {
+    signatures: [
+      {
+        label,
+        documentation: { kind: MarkupKind.Markdown, value: found.description },
+        parameters,
+      },
+    ],
+    activeSignature: 0,
+    // Past the last parameter of a function without further arguments: none
+    activeParameter: found.varParam ? Math.min(call.argument, last) : call.argument,
+  };
+}
+
+/** A function's signature, e.g. `join(separator: string, lists...: list of string)`, with where each parameter is. */
+function signature(name: string): { label: string; parameters: ParameterInformation[] } {
+  const found = SIGNATURES[name];
+  const params: [string, FunctionParameter][] = found.params.map((p) => [`${p.name}: ${p.type}`, p]);
+  if (found.varParam) {
+    params.push([`${found.varParam.name}...: ${found.varParam.type}`, found.varParam]);
+  }
+  let label = `${name}(`;
+  const parameters: ParameterInformation[] = [];
+  params.forEach(([text, param], index) => {
+    if (index > 0) {
+      label += ", ";
+    }
+    parameters.push({ label: [label.length, label.length + text.length], documentation: param.description });
+    label += text;
+  });
+  return { label: `${label})`, parameters };
 }
