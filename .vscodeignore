@@ -20,3 +20,5 @@ biome.json
 .pre-commit-config.yaml
 GUIDE.md
 proto/README.md
+images/*.svg
+.ruff_cache/**

@@ -4,6 +4,11 @@
   "description": "Validation, completion and hover for Network as Code data files and templates",
   "version": "0.1.0",
   "publisher": "netascode",
+  "icon": "images/icon.png",
+  "galleryBanner": {
+    "color": "#07182d",
+    "theme": "dark"
+  },
   "license": "MPL-2.0",
   "private": true,
   "homepage": "https://github.com/netascode/nac-vscode#readme",
