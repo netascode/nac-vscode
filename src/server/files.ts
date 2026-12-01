@@ -17,7 +17,7 @@ import { moduleCalls } from "./terraform";
  * on Windows, where Python's paths are lower case and the editor's needn't be.
  */
 export function comparablePath(file: string, platform: NodeJS.Platform = process.platform): string {
-  return platform === "win32" ? path.win32.resolve(file).toLowerCase() : path.resolve(file);
+  return platform === "win32" ? path.win32.resolve(file).toLowerCase() : path.posix.resolve(file);
 }
 
 export class NacFiles {
