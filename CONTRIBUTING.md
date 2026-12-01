@@ -59,11 +59,11 @@ Add a line for each change users notice to the `## Unreleased` section of `CHANG
 3. Check that `NAC_VALIDATE` in `.github/workflows/release.yml` is the nac-validate release to bundle.
 4. Commit, then push the tag `v<version>`.
 
-The release workflow runs the tests, checks that the tag matches `package.json` and that `CHANGELOG.md` has a section for the version, then publishes the `.vsix` to the Visual Studio Marketplace and Open VSX, and creates a GitHub release with the section as its notes. It checks the Open VSX token before publishing anywhere, and skips a store that already has the version, so a failed release can be rerun.
+The release workflow runs the tests, checks that the tag matches `package.json` and that `CHANGELOG.md` has a section for the version, then publishes the `.vsix` to the Visual Studio Marketplace and Open VSX, and creates a GitHub release with the section as its notes. It publishes to Open VSX first, so a publishing failure there stops the release before it is on the Marketplace, and it skips a store that already has the version, so a failed release can be rerun.
 
 Before the first release, set up once:
 
 - **Marketplace:** the publisher `netascode` (marketplace.visualstudio.com/manage), with a Trusted Publishing policy: repository owner `netascode`, repository `nac-vscode`, workflow `release.yml`, environment `marketplace`. The workflow then publishes with its GitHub OIDC token; the Marketplace no longer accepts global personal access tokens.
-- **Open VSX:** an account at open-vsx.org that has signed the Eclipse publisher agreement, the namespace `netascode` (`npx ovsx create-namespace netascode -p <token>`), and an access token of that account. To show the namespace as verified, claim it in an issue at [EclipseFdn/open-vsx.org](https://github.com/EclipseFdn/open-vsx.org/issues).
-- **GitHub:** the environment `marketplace` (**Settings › Environments**), with the token as its secret `OVSX_PAT`. Limit it to tags `v*`, and add required reviewers if a release should need approval; otherwise anyone who can push a tag publishes.
+- **Open VSX:** an account at open-vsx.org that has signed the Eclipse publisher agreement, and the namespace `netascode` (`npx ovsx create-namespace netascode -p <token>`), verified through an issue at [EclipseFdn/open-vsx.org](https://github.com/EclipseFdn/open-vsx.org/issues). Trusted publishing needs a verified namespace. The namespace has a trusted publisher with the same repository, workflow and environment as the Marketplace policy, so it needs no access token either.
+- **GitHub:** the environment `marketplace` (**Settings › Environments**), which needs no secrets. Limit it to tags `v*`, and add required reviewers if a release should need approval; otherwise anyone who can push a tag publishes.
 

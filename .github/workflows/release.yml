@@ -106,18 +106,18 @@ jobs:
           if-no-files-found: error
 
   # Publishing is a separate job so that only it can publish; the build step
-  # above never has access to the Open VSX token or a Marketplace token. The
-  # Visual Studio Marketplace trusts this workflow (Trusted Publishing): its
-  # publisher netascode has a policy for netascode/nac-vscode, release.yml and
-  # the environment marketplace, so the job publishes with the GitHub OIDC
-  # token instead of a personal access token.
+  # above can't obtain a publishing token. Both registries trust this workflow
+  # (Trusted Publishing): the Visual Studio Marketplace publisher netascode and
+  # the Open VSX namespace netascode each have a trusted publisher for
+  # netascode/nac-vscode, release.yml and the environment marketplace, so the
+  # job publishes with the GitHub OIDC token instead of personal access tokens.
   publish:
     needs: build
     runs-on: ubuntu-latest
     environment: marketplace
     permissions:
       contents: read
-      id-token: write  # Required for Trusted Publishing to the Marketplace
+      id-token: write  # Required for Trusted Publishing
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
@@ -136,23 +136,16 @@ jobs:
           name: vsix
           path: dist/
 
-      # Before anything is published, so a missing or wrong token, or a
-      # namespace that doesn't exist yet, can't leave the release on the
-      # Marketplace only
-      - name: Check the Open VSX token
-        env:
-          OVSX_PAT: ${{ secrets.OVSX_PAT }}
-        run: npx ovsx verify-pat "$(node -p 'require("./package.json").publisher')"
+      # Open VSX first: its token is only exchanged when it publishes, so a
+      # trusted publisher that doesn't match fails the job before anything is
+      # on the Marketplace. --trusted-publishing fails instead of asking for a
+      # personal access token. --skip-duplicate: a rerun after a failure
+      # publishes only where the version isn't yet.
+      - name: Publish to Open VSX
+        run: npx ovsx publish --trusted-publishing --skip-duplicate dist/*.vsix
 
-      # --skip-duplicate: a rerun after a failure publishes only where the
-      # version isn't yet
       - name: Publish to the Visual Studio Marketplace
         run: npx vsce publish --oidc --skip-duplicate --packagePath dist/*.vsix
-
-      - name: Publish to Open VSX
-        env:
-          OVSX_PAT: ${{ secrets.OVSX_PAT }}
-        run: npx ovsx publish --skip-duplicate dist/*.vsix
 
   github-release:
     needs: publish
