@@ -56,7 +56,7 @@ Only the schema, the manifest, the defaults and `versions.tf` are downloaded. Th
 
 ### Which nac-validate runs
 
-The installed module's `nac/manifest.yaml` names the nac-validate version the module was tested with. Like the `nac` CLI, the extension then runs the latest release compatible with it: that version or newer, below the next major version (the next minor version for 0.x). For a module tested with 2.1.0 that's `>=2.1.0,<3`. The extension needs 2.2.0 or later, so it runs `>=2.2.0,<3`. It uses the first of these that starts:
+The module's `nac/manifest.yaml` names the nac-validate version the module was tested with: the installed module's, or before `terraform init`, that of the local or downloaded module. Like the `nac` CLI, the extension then runs the latest release compatible with it: that version or newer, below the next major version (the next minor version for 0.x). For a module tested with 2.1.0 that's `>=2.1.0,<3`. The extension needs 2.2.0 or later, so it runs `>=2.2.0,<3`. It uses the first of these that starts:
 1. `nac.server.command`, if set.
 2. `uvx` with the latest compatible release, if uv is installed and one is 2.2.0 or later.
 3. `nac-vscode` of the active Python environment: the one the Python extension selected for the project, such as a `.venv` where you installed nac-vscode. Trusted workspaces only.
@@ -82,7 +82,7 @@ When a key is set in more than one file, its hover says which value is kept, and
 
 **NAC: Show Effective Value**, in the editor's context menu, opens the merged value of the key at the cursor, or of the map the cursor is in, beside the editor. Its header lists the files that set it. Keys that aren't set get their default, marked `# default`. Defaults come from the module's `defaults.yaml`, overridden by the `defaults` of your data. The defaults of a device's configuration also apply to the configuration of `global`, device groups and templates. To keep the document short, defaults are only filled into maps the data has: the defaults of a map you don't configure aren't shown. The document follows changes to the data.
 
-The hover of a map's first line lists the defaults of the keys the map doesn't set: of a key such as `system:`, or of a list item's first key such as `- name: LEAF1`. A key another data file sets isn't listed. With `nac.inlayHints.defaults`, they also show as inlay hints at the end of that line, e.g. `mtu: 1500, hostname: switch` after `system:`, with three at most and the rest in the tooltip. `editor.inlayHints.enabled` turns all inlay hints on or off, or shows them only while you hold **Ctrl+Alt**.
+The hover of a map's first line lists the defaults of the keys the map doesn't set: of a key such as `system:`, or of a list item's first key such as `- name: LEAF1`. A key another data file sets isn't listed. With `nac.inlayHints.defaults`, they also show as inlay hints at the end of that line, e.g. `mtu: 1500, hostname: switch` after `system:`, with three at most and the rest in the tooltip. `editor.inlayHints.enabled` turns all inlay hints on or off, or shows them only while you hold **Ctrl+Alt** (**Ctrl+Option** on macOS).
 
 The effective value is that of the merged data. It doesn't include what rendering adds for each device: the configuration of `global`, device groups, template instances and templates. For that, open the device's rendered configuration (**NAC: Render Device Configuration**).
 
@@ -92,7 +92,7 @@ The effective value is that of the merged data. It doesn't include what renderin
 
 ## Code lenses
 
-Above each item that other data can refer to by name, such as a template or a VRF, a code lens counts its references once all data files are merged. Click it to see them. An item with **0 references** is defined but unused. Lenses only show for kinds the data refers to somewhere: where the schema doesn't make a field a reference, such as the device names of a device group, every count would be 0.
+Above each item that other data can refer to by name, such as a template or a VRF, a code lens counts its references once all data files are merged. Click it to see them. An item with **0 references** is defined but unused. Lenses only show for kinds the data refers to somewhere: where the schema doesn't make a field a reference, such as the device names of a device group, every count would be 0. The schema decides what a reference is (`ref_name` on a list, `ref` on the fields that name its items), so with a schema that declares none, as some module releases do, there are no reference lenses.
 
 Above each device, **Render configuration** opens its rendered configuration, when templates are rendered with the utils provider. At the top of a template, a code lens says how many devices it applies to; click it to pick one to render.
 
@@ -104,8 +104,7 @@ In a new list item (`- `), completion offers its primary key first and preselect
 
 ## Semantic highlighting
 
-Values that refer to an item by name, such as the templates of a device group or the `use_vrf` of a server, are highlighted like variables, so they look different from other strings. The token type is `nacReference`; to give it a color of its own, add it to `editor.semanticTokenColorCustomizations`, e.g. `"rules": {"nacReference": "#4FC1FF"}`. Highlighting needs a theme with semantic highlighting, which the default themes have, and `editor.semanticHighlighting.enabled`.
-
+Values that refer to an item by name, such as the templates of a device group or the `use_vrf` of a server, are highlighted like variables, so they look different from other strings. The token type is `nacReference`; to give it a color of its own, add it to `editor.semanticTokenColorCustomizations`, e.g. `"rules": {"nacReference": "#4FC1FF"}`. Like the reference lenses, it needs a schema that declares references. It also needs a theme with semantic highlighting, which the default themes have, and `editor.semanticHighlighting.enabled`.
 
 ## Projects view
 

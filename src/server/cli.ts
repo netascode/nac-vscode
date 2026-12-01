@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Daniel Schmidt
 
 // The nac-validate command line of a project, as CI runs it, for the task
-// "nac-validate: validate <project>" (docs/architecture.md §2.5): the latest
+// "nac-validate: validate <project>": the latest
 // release compatible with the version the module was tested with, the
 // project's schema and rules, and the data and templates of its module calls.
 

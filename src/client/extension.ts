@@ -49,7 +49,7 @@ interface Status {
   problem?: "launch" | "init" | "schema" | "other";
 }
 
-// What makes a directory a project (docs/architecture.md §2.1): `.tf` and
+// What makes a directory a project: `.tf` and
 // `.tofu` files with a NAC module call, or the files of nac-validate
 const TERRAFORM_GLOB = "**/*.{tf,tofu}";
 const NAC_VALIDATE_GLOB = "{**/.schema.yaml,**/.rules/*.py,**/nac/overrides.yaml,**/nac/bundles/*}";

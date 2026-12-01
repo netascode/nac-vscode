@@ -9,7 +9,7 @@ on:
 
 env:
   # The nac-validate release bundled into the .vsix, for when uv is not
-  # available (docs/architecture.md §5.2). It must be on PyPI.
+  # available. It must be on PyPI.
   NAC_VALIDATE: "2.2.0"
 
 jobs:
@@ -136,13 +136,23 @@ jobs:
           name: vsix
           path: dist/
 
+      # Before anything is published, so a missing or wrong token, or a
+      # namespace that doesn't exist yet, can't leave the release on the
+      # Marketplace only
+      - name: Check the Open VSX token
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: npx ovsx verify-pat "$(node -p 'require("./package.json").publisher')"
+
+      # --skip-duplicate: a rerun after a failure publishes only where the
+      # version isn't yet
       - name: Publish to the Visual Studio Marketplace
-        run: npx vsce publish --oidc --packagePath dist/*.vsix
+        run: npx vsce publish --oidc --skip-duplicate --packagePath dist/*.vsix
 
       - name: Publish to Open VSX
         env:
           OVSX_PAT: ${{ secrets.OVSX_PAT }}
-        run: npx ovsx publish dist/*.vsix
+        run: npx ovsx publish --skip-duplicate dist/*.vsix
 
   github-release:
     needs: publish

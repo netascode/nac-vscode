@@ -3,7 +3,7 @@
 
 // The task "nac-validate: validate <project>": the nac-validate command line
 // as CI runs it (`cli.ts`), in a terminal, with problem matchers for the
-// errors it names a file of (docs/architecture.md §2.5).
+// errors it names a file of.
 
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";

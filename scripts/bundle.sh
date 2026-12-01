@@ -2,8 +2,7 @@
 # SPDX-License-Identifier: MPL-2.0
 # Copyright (c) 2026 Daniel Schmidt
 #
-# Bundles the extension and the language server with esbuild into dist/
-# (docs/architecture.md §5.3):
+# Bundles the extension and the language server with esbuild into dist/:
 #
 # - dist/extension.js and dist/server.js, with the npm packages they use
 # - dist/node_modules/openpgp: openpgp (LGPL-3.0-or-later) is not bundled but

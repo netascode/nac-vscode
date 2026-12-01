@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Daniel Schmidt
 
 // The active Python environment of the Python extension (ms-python.python),
-// through its API, for launching nac-validate (docs/architecture.md §5.2):
+// through its API, for launching nac-validate:
 // a venv with nac-vscode, or a Python 3.11+ for the bundled packages. The
 // extension is optional; without it, Python is found on PATH.
 

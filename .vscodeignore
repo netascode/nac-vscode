@@ -21,4 +21,6 @@ biome.json
 GUIDE.md
 proto/README.md
 images/*.svg
+# Shown in the README from GitHub, not needed in the package
+images/screenshots/**
 .ruff_cache/**

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (c) 2026 Daniel Schmidt
 
-// Which YAML files are NAC data files (docs/architecture.md §2.1): a file is one if its root
+// Which YAML files are NAC data files: a file is one if its root
 // key is a root key of the schema (e.g. `nxos`), if it matches `nac.files`
 // (`*.nac.yaml`) and has no other root key, or if it is one of the data paths of a module call in the
 // project's Terraform files (a `yaml_files` file or in a `yaml_directories`

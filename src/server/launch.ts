@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (c) 2026 Daniel Schmidt
 
-// Which nac-validate to run and how (docs/architecture.md §5.2). The installed
+// Which nac-validate to run and how. The installed
 // module's `nac/manifest.yaml` names the version it was tested with; like the
 // nac CLI, the editor runs the latest release compatible with it, so it
 // validates like CI. The commands are tried in order until one starts.

@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (c) 2026 Daniel Schmidt
 
-// Which directories of a workspace hold a Network as Code project
-// (docs/architecture.md §2.1). The extension runs a server for each, and
-// none in a workspace without one.
+// Which directories of a workspace hold a Network as Code project. The
+// extension runs a server for each, and none in a workspace without one.
 
 import { existsSync } from "node:fs";
 import * as path from "node:path";

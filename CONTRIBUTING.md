@@ -3,13 +3,14 @@
 ## Layout
 
 - `src/client/`: the extension, which starts the language server and shows its state
-- `src/server/`: the TypeScript language server (YAML text, cursor paths, NAC files, launch, LSP features, the utils provider client)
+- `src/server/`: the TypeScript language server (YAML text, cursor paths, NAC files, launch, LSP features, the utils provider client). `signatures.ts` has the template functions of the utils provider, with their parameters; update it when the provider's `hclTemplateFunctions` change
 - `python/`: `nac-vscode serve`, the Python side (schema lookups and validation with nac-validate)
 - `syntaxes/`: the grammar of `*.yaml.tftpl` templates
+- `snippets/`: the snippets of module calls and template directives
+- `media/walkthrough/`: the pages of the getting-started walkthrough
 - `proto/`: the Terraform plugin protocol (`tfplugin6.proto`), for calling the utils provider
 - `scripts/bundle-python.sh`: vendors nac-vscode and nac-validate into `bundled/` for the `.vsix`
 - `test/`: unit tests, and an end-to-end test over LSP on the NX-OS example (`test/fixtures/nxos`)
-- `docs/architecture.md`: how the extension is built, and why
 
 ## Development
 
@@ -41,7 +42,7 @@ pre-commit install
 
 Each TypeScript, Python and shell file starts with the SPDX license identifier and copyright notice; `./scripts/license-headers.sh --fix` adds them.
 
-Press F5 in VS Code to run the extension on the NX-OS fixtures. F5 first runs `npm run build`: `tsc` into `out/` (the tests), then esbuild into `dist/` (what the extension runs).
+Press F5 in VS Code to run the extension on the NX-OS fixtures. F5 first runs `npm run build`: `tsc` into `out/` (the tests), then esbuild into `dist/` (what the extension runs). In a checkout, the extension starts the Python server from `python/`, with `uvx --from python` or `uv run`; uv rebuilds it when its source changes (`cache-keys` in `python/pyproject.toml`). After changing it, run **Developer: Reload Window** in the Extension Development Host.
 
 ## Packaging
 
@@ -58,8 +59,11 @@ Add a line for each change users notice to the `## Unreleased` section of `CHANG
 3. Check that `NAC_VALIDATE` in `.github/workflows/release.yml` is the nac-validate release to bundle.
 4. Commit, then push the tag `v<version>`.
 
-The release workflow runs the tests, checks that the tag matches `package.json` and that `CHANGELOG.md` has a section for the version, then publishes the `.vsix` to the Visual Studio Marketplace and Open VSX, and creates a GitHub release with the section as its notes. It needs:
+The release workflow runs the tests, checks that the tag matches `package.json` and that `CHANGELOG.md` has a section for the version, then publishes the `.vsix` to the Visual Studio Marketplace and Open VSX, and creates a GitHub release with the section as its notes. It checks the Open VSX token before publishing anywhere, and skips a store that already has the version, so a failed release can be rerun.
 
-- On the Visual Studio Marketplace, a Trusted Publishing policy of the publisher `netascode` (marketplace.visualstudio.com/manage, **Trusted Publishing**): repository owner `netascode`, repository `nac-vscode`, workflow `release.yml`, environment `marketplace`. The workflow then publishes with its GitHub OIDC token; the Marketplace no longer accepts global personal access tokens.
-- The secret `OVSX_PAT`, an Open VSX access token, in the `marketplace` environment.
+Before the first release, set up once:
+
+- **Marketplace:** the publisher `netascode` (marketplace.visualstudio.com/manage), with a Trusted Publishing policy: repository owner `netascode`, repository `nac-vscode`, workflow `release.yml`, environment `marketplace`. The workflow then publishes with its GitHub OIDC token; the Marketplace no longer accepts global personal access tokens.
+- **Open VSX:** an account at open-vsx.org that has signed the Eclipse publisher agreement, the namespace `netascode` (`npx ovsx create-namespace netascode -p <token>`), and an access token of that account. To show the namespace as verified, claim it in an issue at [EclipseFdn/open-vsx.org](https://github.com/EclipseFdn/open-vsx.org/issues).
+- **GitHub:** the environment `marketplace` (**Settings › Environments**), with the token as its secret `OVSX_PAT`. Limit it to tags `v*`, and add required reviewers if a release should need approval; otherwise anyone who can push a tag publishes.
 

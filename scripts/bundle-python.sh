@@ -3,7 +3,7 @@
 # Copyright (c) 2026 Daniel Schmidt
 #
 # Vendors nac-vscode with nac-validate and its other dependencies into
-# bundled/, for the .vsix (docs/architecture.md §5.2):
+# bundled/, for the .vsix:
 #
 # - bundled/python: the packages as pure Python, run with any Python 3.11+
 #   when uv is not available. The libyaml C parser is left out, as it is
