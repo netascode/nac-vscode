@@ -57,3 +57,9 @@ exclude_dirs = ["tests"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.uv]
+# uvx --from python, as the extension starts the server in a checkout,
+# reuses its build until a cache key changes: the source too, not only
+# pyproject.toml, so the server runs the code of the checkout
+cache-keys = [{ file = "pyproject.toml" }, { file = "nac_vscode/**/*.py" }]

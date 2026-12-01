@@ -581,7 +581,7 @@ class Workspace:
             or not isinstance(config_root[-1], str)
         ):
             return path
-        key = tuple(0 if isinstance(p, int) else p for p in path)
+        key = _positions_as_0(path)
         if key in self._defaults_paths:
             return self._defaults_paths[key]
         result = key
@@ -669,6 +669,70 @@ class Workspace:
 
         walk(file.document, (), (), merged.result.data)
         return hints
+
+    # Code lenses
+
+    def lens_items(self, path: str | Path, arch: str) -> dict[str, Any]:
+        """The items of a file that data can refer to by name (``targets``:
+        their name's path in the file's data, line and kind), and the devices
+        it defines (``devices``: name and line), for code lenses.
+
+        A list is a list of targets if the merged data has one at the same
+        place, list positions aside. Only targets of a kind the data refers
+        to somewhere are given: for a kind nothing refers to, e.g. devices
+        where the schema doesn't make the device names of device groups
+        references, every count would be 0, as if every item were unused.
+        """
+        result: dict[str, Any] = {"targets": [], "devices": []}
+        merged = self._merge()
+        file = self.files.get(normalize(path))
+        if (
+            merged is None
+            or file is None
+            or file.document is None
+            or file.yaml_error is not None
+        ):
+            return result
+        referred = {r.kind for r in merged.index.references}
+        kinds: dict[KeyPath, str] = {}
+        for kind, lists in merged.index.target_lists.items():
+            if kind not in referred:
+                continue
+            for list_path, _levels in lists:
+                kinds.setdefault(_positions_as_0(list_path), kind)
+        document = file.document
+
+        def walk(node: Any, own: KeyPath) -> None:
+            if isinstance(node, dict):
+                for key, child in node.items():
+                    walk(child, (*own, key))
+                return
+            if not isinstance(node, list):
+                return
+            shape = _positions_as_0(own)
+            kind = kinds.get(shape)
+            key_field = self._key_field(shape) if kind is not None else None
+            for i, item in enumerate(node):
+                if not isinstance(item, dict):
+                    continue
+                position = node_position(document, (*own, i))
+                if position is not None:
+                    if key_field is not None and item.get(key_field) is not None:
+                        result["targets"].append(
+                            {
+                                "dataPath": [*own, i, key_field],
+                                "line": position[0],
+                                "kind": kind,
+                            }
+                        )
+                    if own == (arch, "devices") and item.get("name") is not None:
+                        result["devices"].append(
+                            {"name": str(item["name"]), "line": position[0]}
+                        )
+                walk(item, (*own, i))
+
+        walk(document, ())
+        return result
 
     # References
 
@@ -901,6 +965,11 @@ class Workspace:
                 path.append(segment)
                 value = value[segment]
         return tuple(path)
+
+
+def _positions_as_0(path: Sequence[Any]) -> KeyPath:
+    """A data path with every list position as 0, as the schema sees it."""
+    return tuple(0 if isinstance(p, int) else p for p in path)
 
 
 def _plain(value: Any) -> Any:

@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url";
 
 import {
   defaultHintText,
+  defaultsHover,
   type EffectiveSource,
   type EffectiveValue,
   effectiveDocument,
@@ -143,6 +144,22 @@ test("inlay hint of a map's defaults", () => {
     defaults: [...hint.defaults, { key: "servers", value: ["a", "b"] }, { key: "enabled", value: true }],
   };
   assert.equal(defaultHintText(many).label, "mtu: 1500, hostname: switch, servers: [a, b] +1");
+});
+
+test("hover of a map's defaults", () => {
+  const item = { dataPath: ["nxos", "devices", 0], line: 24, defaults: [{ key: "managed", value: true }] };
+  assert.equal(defaultsHover(item), "**Defaults of keys this item doesn't set:** `managed: true`");
+  const map = {
+    dataPath: ["nxos", "global", "configuration", "system"],
+    line: 4,
+    defaults: [
+      { key: "mtu", value: 1500 },
+      { key: "servers", value: ["a", "b"] },
+    ],
+  };
+  assert.equal(defaultsHover(map), "**Defaults of keys this map doesn't set:** `mtu: 1500` and `servers: [a, b]`");
+  const many = { ...map, defaults: Array.from({ length: 12 }, (_, i) => ({ key: `k${i}`, value: i })) };
+  assert.match(defaultsHover(many), /`k9: 9` and 2 more \(NAC: Show Effective Value shows them all\)$/);
 });
 
 test("the hovered file is this file also when Python's path differs in case (Windows)", () => {

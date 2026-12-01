@@ -12,6 +12,7 @@ import * as vscode from "vscode";
 import {
   LanguageClient,
   type LanguageClientOptions,
+  type Location as LspLocation,
   type ServerOptions,
   TransportKind,
 } from "vscode-languageclient/node";
@@ -32,6 +33,7 @@ import { type DownloadedProvider, downloadProvider } from "../server/provider/do
 import { findProvider, lockedProvider } from "../server/provider/locate";
 import { type DownloadedModule, downloadModule, type ModuleWithoutSchema } from "../server/registry";
 import { isLocalSource, providerConstraints, registryModule } from "../server/terraform";
+import { DETAILS_VIEW, SchemaDetails } from "./details";
 import { EFFECTIVE_SCHEME, EffectiveValues } from "./effective";
 import { type PreviewSource, Previews, SCHEME } from "./preview";
 import { activePython, pythonApi } from "./python";
@@ -88,6 +90,7 @@ const IDLE: Status = {
 const previews = new Previews((root) => servers.get(root), chooseProject);
 const effectiveValues = new EffectiveValues((file) => serverOf(file.fsPath)?.client);
 const tree = new ProjectsTree(() => [...servers.values()]);
+const details = new SchemaDetails((node) => tree.details(node));
 const tasks = new NacTasks(
   () => [...servers.values()],
   (root) => activePython(root, (message) => log.appendLine(message)),
@@ -124,6 +127,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api> {
         ((projectOf(node) as ProjectServer | undefined) ?? activeServer())?.output.show() ?? log.show(),
     ),
     view,
+    vscode.window.registerWebviewViewProvider(DETAILS_VIEW, details),
+    view.onDidChangeSelection((event) => details.select(event.selection[0])),
     vscode.commands.registerCommand("nac.revealInSchema", revealInSchema),
     vscode.commands.registerCommand("nac.openDocs", openDocs),
     vscode.tasks.registerTaskProvider(TASK_TYPE, tasks),
@@ -164,6 +169,37 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api> {
       return server ? enqueue(() => server.restart(context)) : restartAll(context, true);
     }),
     vscode.commands.registerCommand("nac.startProject", (root?: string) => servers.get(root ?? "")?.ensureStarted()),
+    // Of code lenses, whose arguments are of the language server: strings and LSP types
+    vscode.commands.registerCommand(
+      "nac.showReferences",
+      async (uri: string, position: { line: number; character: number }, locations: LspLocation[]) => {
+        const client = serverOf(vscode.Uri.parse(uri).fsPath)?.client;
+        if (!client) {
+          return;
+        }
+        const converter = client.protocol2CodeConverter;
+        await vscode.commands.executeCommand(
+          "editor.action.showReferences",
+          vscode.Uri.parse(uri),
+          converter.asPosition(position),
+          locations.map((l) => converter.asLocation(l)),
+        );
+      },
+    ),
+    vscode.commands.registerCommand("nac.renderDeviceOf", async (uri: string, device: string) => {
+      const server = serverOf(vscode.Uri.parse(uri).fsPath);
+      if (server) {
+        await previews.show(server.root, device);
+      }
+    }),
+    vscode.commands.registerCommand("nac.openWalkthrough", () =>
+      vscode.commands.executeCommand(
+        "workbench.action.openWalkthrough",
+        `${context.extension.id}#nac.gettingStarted`,
+        false,
+      ),
+    ),
+    vscode.commands.registerCommand("nac.renderDeviceFor", (uri: string) => previews.open(vscode.Uri.parse(uri))),
     vscode.commands.registerCommand("nac.previewDevice", async (node?: unknown) => {
       const device = deviceOf(node);
       if (device) {
@@ -637,6 +673,7 @@ class ProjectServer implements PreviewSource {
         renderProvider: config.get<string>("render.providerPath") || undefined,
         renderDownload: config.get<boolean>("render.download") && vscode.workspace.isTrusted,
         defaultHints: config.get<boolean>("inlayHints.defaults"),
+        codeLens: config.get<boolean>("codeLens.enabled"),
       },
       outputChannel: this.output,
     };

@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (c) 2026 Daniel Schmidt
 
-// Which nac-validate to run and how (docs/architecture.md §5.2). The version is the one the
-// installed module pins in `nac/manifest.yaml`, so the editor validates like
-// CI. The commands are tried in order until one starts.
+// Which nac-validate to run and how (docs/architecture.md §5.2). The installed
+// module's `nac/manifest.yaml` names the version it was tested with; like the
+// nac CLI, the editor runs the latest release compatible with it, so it
+// validates like CI. The commands are tried in order until one starts.
 
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -13,7 +14,9 @@ import { parse } from "yaml";
 /** The first nac-validate version with the library API nac-vscode uses. */
 export const MIN_NAC_VALIDATE = "2.2.0";
 
+/** The nac-validate version a module's manifest names: the one it was tested with, not an exact requirement. */
 export interface Pin {
+  /** Tested with; compatible releases are this or newer, below the next major version (compatibleReleases). */
   version: string;
   /** The include file templates render into (`templates.file.root`), if the manifest names it. */
   templateRoot?: string;
@@ -53,7 +56,7 @@ export function installedModules(root: string, env: NodeJS.ProcessEnv = process.
   }
 }
 
-/** The nac-validate version pinned by the installed module, if any. */
+/** The nac-validate version the installed module was tested with, if its manifest names one. */
 export function findPin(root: string | undefined, env: NodeJS.ProcessEnv = process.env): Pin | undefined {
   if (!root) {
     return undefined;
@@ -144,10 +147,11 @@ export function candidates(options: LaunchOptions): LaunchCandidate[] {
     result.push({ label: "nac.server.command", command: options.serverCommand });
   }
   const uvx = which("uvx");
-  if (uvx && options.pin && supportsApi(options.pin.version)) {
+  const releases = options.pin ? editorReleases(options.pin.version) : undefined;
+  if (uvx && releases) {
     result.push({
-      label: `nac-validate ${options.pin.version} with uvx`,
-      command: [uvx, "--from", python, "--with", `nac-validate==${options.pin.version}`, "nac-vscode", "serve"],
+      label: `nac-validate ${releases} with uvx`,
+      command: [uvx, "--from", python, "--with", `nac-validate${releases}`, "nac-vscode", "serve"],
     });
   }
   const uv = which("uv");
@@ -195,6 +199,43 @@ export function candidates(options: LaunchOptions): LaunchCandidate[] {
 /** Whether a nac-validate version has the library API, e.g. 2.2.0 but not 2.2.0b1 or 2.1.0. */
 export function supportsApi(version: string): boolean {
   return compareVersions(version, MIN_NAC_VALIDATE) >= 0;
+}
+
+/**
+ * The nac-validate releases compatible with the version a module was tested
+ * with, as the nac CLI takes them: that version or newer, below the next
+ * major version, or the next minor version for 0.x. Tested with 2.1.0:
+ * `>=2.1.0,<3`; with 0.13.1: `>=0.13.1,<0.14`.
+ */
+export function compatibleReleases(tested: string): string {
+  return `>=${tested.trim()},<${upperBound(tested)}`;
+}
+
+/** Whether a version is one of the releases compatible with the tested version; like `<3` in PEP 440, not 3.0.0b1. */
+export function isCompatible(version: string, tested: string): boolean {
+  return compareVersions(version, tested) >= 0 && compareVersions(version, `${upperBound(tested)}a0`) < 0;
+}
+
+/**
+ * The compatible releases the editor can run, which also have the library
+ * API: tested with 2.1.0, `>=2.2.0,<3`. None if they are all older, e.g.
+ * tested with 1.4.0.
+ */
+export function editorReleases(tested: string): string | undefined {
+  const below = upperBound(tested);
+  if (compareVersions(MIN_NAC_VALIDATE, below) >= 0) {
+    return undefined;
+  }
+  return `>=${supportsApi(tested) ? tested.trim() : MIN_NAC_VALIDATE},<${below}`;
+}
+
+/** The first version not compatible with the tested one: the next major, or the next minor for 0.x. */
+function upperBound(tested: string): string {
+  const [major = 0, minor = 0] = tested
+    .trim()
+    .split(".")
+    .map((n) => Number.parseInt(n, 10) || 0);
+  return major > 0 ? `${major + 1}` : `0.${minor + 1}`;
 }
 
 /** Compares versions like 2.2.0, 2.2.0b1 and 2.2.0rc1, where pre-releases come before the release. */

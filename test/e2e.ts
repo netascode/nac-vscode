@@ -198,6 +198,8 @@ async function main(): Promise<void> {
         rulesPaths: [path.join(MODULE, "nac", "rules")],
         rules: false,
         debounceMs: 0,
+        // Off by default, as in VS Code; the hover lists the defaults either way
+        defaultHints: true,
         // Rendering templates, if a provider binary is given
         renderProvider: process.env.NAC_UTILS_PROVIDER,
       },
@@ -323,6 +325,10 @@ async function main(): Promise<void> {
     inlay?.some((h) => h.position.line === leaf1Line && h.label === "managed: true"),
     JSON.stringify(inlay),
   );
+  // The same defaults in the hover of the device's first line
+  const nameColumn = text.split("\n")[leaf1Line].indexOf("name");
+  const leaf1Hover = ((await client.hover(inventory, leaf1Line, nameColumn + 1))!.contents as MarkupContent).value;
+  assert.match(leaf1Hover, /\*\*Defaults of keys this item doesn't set:\*\* `managed: true`/);
 
   // Workspace symbols: devices and other named items of all data files
   const found = await client.connection.sendRequest<
@@ -334,6 +340,20 @@ async function main(): Promise<void> {
     ),
     JSON.stringify(found),
   );
+  // Code lenses: the references of a template, which the FABRIC device group uses
+  await client.change(templates, templatesText);
+  type Lens = { range: { start: { line: number } }; command?: { title: string; command: string }; data?: unknown };
+  const lenses =
+    (await client.connection.sendRequest<Lens[] | null>("textDocument/codeLens", {
+      textDocument: { uri: pathToFileURL(templates).href },
+    })) ?? [];
+  const underlayLine = templatesText.split("\n").findIndex((l) => l.includes("- name: underlay_ip"));
+  const underlay = lenses.find((l) => l.range.start.line === underlayLine && l.data !== undefined);
+  assert.ok(underlay, JSON.stringify(lenses));
+  const resolved = await client.connection.sendRequest<Lens>("codeLens/resolve", underlay);
+  assert.equal(resolved.command?.title, "1 reference");
+  assert.equal(resolved.command?.command, "nac.showReferences");
+
   // Windows line endings (CRLF): the same errors at the same lines, and hover
   const crlf = text.replace(/\r?\n/g, "\r\n");
   assert.deepEqual((await client.change(inventory, crlf)).diagnostics, []);
@@ -484,6 +504,13 @@ async function main(): Promise<void> {
   const [ospfOpened, ospfMs] = await timed(() => client.open(ospf, ospfText, "nac-tftpl"));
   assert.deepEqual(ospfOpened.diagnostics, []);
   record("diagnostics of a template", [ospfMs]);
+  // Code lens of a template: the devices it applies to (all, by the FABRIC group)
+  const templateLenses = await client.connection.sendRequest<{ command?: { title: string } }[] | null>(
+    "textDocument/codeLens",
+    { textDocument: { uri: pathToFileURL(ospf).href } },
+  );
+  assert.equal(templateLenses?.length, 1, JSON.stringify(templateLenses));
+  assert.match(templateLenses?.[0].command?.title ?? "", /^Applies to \d+ devices/);
   const ospfCrlf = await client.change(ospf, ospfText.replace(/\r?\n/g, "\r\n"));
   assert.deepEqual(ospfCrlf.diagnostics, []);
   await client.change(ospf, ospfText);
@@ -651,6 +678,18 @@ async function main(): Promise<void> {
     bigSymbols.push(ms);
   }
   record("workspace symbols, all data files with 300 devices", bigSymbols);
+  const bigLenses: number[] = [];
+  for (let i = 0; i < 10; i++) {
+    const [lenses, ms] = await timed(() =>
+      client.connection.sendRequest<unknown[] | null>("textDocument/codeLens", {
+        textDocument: { uri: pathToFileURL(big).href },
+      }),
+    );
+    // Nothing refers to the devices, so they have no reference lenses, only a render button with the provider
+    assert.ok(Array.isArray(lenses));
+    bigLenses.push(ms);
+  }
+  record("code lenses, 300 devices (2,402 lines)", bigLenses);
 
   await client.connection.sendRequest("shutdown");
   await client.connection.sendNotification("exit");
