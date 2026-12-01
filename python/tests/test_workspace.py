@@ -546,3 +546,250 @@ def test_no_rename_to_a_name_defined_already(server: Server, project: Path) -> N
         )
         is None
     )
+
+
+def effective_server(project: Path, defaults: str) -> Server:
+    (project / "defaults").mkdir()
+    (project / "defaults" / "defaults.yaml").write_text(defaults)
+    server = Server()
+    server.initialize(
+        {
+            "schemaPath": str(project / "nac" / "schema.yaml"),
+            "modelPaths": [str(project / "data")],
+        }
+    )
+    return server
+
+
+MODULE_DEFAULTS = """defaults:
+  nxos:
+    devices:
+      mtu: 1500
+      configuration:
+        system:
+          hostname: switch
+          mtu: 1500
+        bgp:
+          asn: 65000
+"""
+
+
+def test_effective_value_of_a_scalar_set_twice(project: Path) -> None:
+    server = effective_server(project, MODULE_DEFAULTS)
+    # A scalar of a map is replaced by the files merged later (list items
+    # with conflicting values stay two items instead)
+    for name, mtu in (("a_global.yaml", 1500), ("z_global.yaml", 9216)):
+        server.workspace_update(
+            {"path": file(project, name), "text": f"nxos:\n  global:\n    mtu: {mtu}\n"}
+        )
+    result = server.workspace_effective(
+        {"path": file(project, "a_global.yaml"), "dataPath": ["nxos", "global", "mtu"]}
+    )
+    assert result is not None
+    assert result["path"] == ["nxos", "global", "mtu"]
+    assert result["kind"] == "scalar"
+    assert result["value"] == 9216
+    assert [
+        (Path(s["path"]).name, s["value"], s["kept"], s["range"]["start"]["line"])
+        for s in result["sources"]
+    ] == [("a_global.yaml", 1500, False, 2), ("z_global.yaml", 9216, True, 2)]
+    assert result["yaml"] == "mtu: 9216\n"
+
+
+def test_default_of_a_scalar(project: Path) -> None:
+    server = effective_server(project, MODULE_DEFAULTS)
+    server.workspace_update(
+        {
+            "path": file(project, "inventory.yaml"),
+            "text": INVENTORY.replace(
+                "url: https://1", "url: https://1\n      mtu: 1500"
+            ),
+        }
+    )
+    result = server.workspace_effective(
+        {
+            "path": file(project, "inventory.yaml"),
+            "dataPath": ["nxos", "devices", 0, "mtu"],
+        }
+    )
+    assert result is not None
+    assert (result["value"], result["default"]) == (1500, 1500)
+    assert [s["kept"] for s in result["sources"]] == [True]
+
+
+def test_effective_value_of_a_map_with_defaults(project: Path) -> None:
+    server = effective_server(project, MODULE_DEFAULTS)
+    # The defaults of the data override those of the module
+    server.workspace_update(
+        {
+            "path": file(project, "defaults.yaml"),
+            "text": "defaults:\n  nxos:\n    devices:\n      configuration:\n"
+            "        system:\n          mtu: 9000\n",
+        }
+    )
+    server.workspace_update(
+        {
+            "path": file(project, "inventory.yaml"),
+            "text": INVENTORY
+            + "      configuration:\n        system:\n          vrf: mgmt\n",
+        }
+    )
+    result = server.workspace_effective(
+        {
+            "path": file(project, "inventory.yaml"),
+            "dataPath": ["nxos", "devices", 0, "configuration", "system"],
+        }
+    )
+    assert result is not None
+    assert result["kind"] == "map"
+    assert "value" not in result
+    assert [(Path(s["path"]).name, s["kept"]) for s in result["sources"]] == [
+        ("inventory.yaml", True)
+    ]
+    # bgp is a map the data doesn't have: its defaults are left out
+    assert result["yaml"] == (
+        "system:\n  vrf: mgmt\n  hostname: switch # default\n  mtu: 9000 # default\n"
+    )
+
+
+def test_effective_value_of_a_list_item_from_two_files(project: Path) -> None:
+    server = effective_server(project, MODULE_DEFAULTS)
+    server.workspace_update(
+        {
+            "path": file(project, "more.yaml"),
+            "text": "nxos:\n  devices:\n    - name: leaf1\n      url: https://1\n"
+            "      templates:\n        - base\n      mtu: 9216\n",
+        }
+    )
+    result = server.workspace_effective(
+        {"path": file(project, "more.yaml"), "dataPath": ["nxos", "devices", 0]}
+    )
+    assert result is not None
+    assert [Path(s["path"]).name for s in result["sources"]] == [
+        "inventory.yaml",
+        "more.yaml",
+    ]
+    assert result["yaml"].startswith("devices:\n  - name: leaf1\n")
+
+
+def test_no_effective_value_outside_the_model(server: Server, project: Path) -> None:
+    assert (
+        server.workspace_effective(
+            {"path": file(project, "inventory.yaml"), "dataPath": ["nxos", "nothing"]}
+        )
+        is None
+    )
+
+
+CONFIG_SCHEMA = """
+nxos: include('nxos', required=False)
+defaults: any(required=False)
+---
+nxos:
+  global: include('global', required=False)
+  devices: list(include('device'), primary_key='name', required=False)
+global:
+  configuration: include('device_configuration', required=False)
+device:
+  name: str()
+  configuration: include('device_configuration', required=False)
+device_configuration:
+  system: include('system', required=False)
+system:
+  mtu: int(required=False)
+  hostname: str(required=False)
+"""
+
+
+def test_defaults_of_the_global_configuration(tmp_path: Path) -> None:
+    # The defaults of devices' configuration, as the utils provider applies
+    # them, are also those of the global configuration
+    (tmp_path / "nac").mkdir()
+    (tmp_path / "nac" / "schema.yaml").write_text(CONFIG_SCHEMA)
+    (tmp_path / "defaults").mkdir()
+    (tmp_path / "defaults" / "defaults.yaml").write_text(
+        "defaults:\n  nxos:\n    devices:\n      configuration:\n"
+        "        system:\n          mtu: 1500\n          hostname: switch\n"
+    )
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "global.yaml").write_text(
+        "nxos:\n  global:\n    configuration:\n      system:\n        mtu: 9216\n"
+    )
+    server = Server()
+    server.initialize(
+        {
+            "schemaPath": str(tmp_path / "nac" / "schema.yaml"),
+            "modelPaths": [str(tmp_path / "data")],
+        }
+    )
+    result = server.workspace_effective(
+        {
+            "path": normalize(tmp_path / "data" / "global.yaml"),
+            "dataPath": ["nxos", "global", "configuration", "system"],
+        }
+    )
+    assert result is not None
+    assert result["yaml"] == "system:\n  mtu: 9216\n  hostname: switch # default\n"
+
+
+def test_default_hints(tmp_path: Path) -> None:
+    (tmp_path / "nac").mkdir()
+    (tmp_path / "nac" / "schema.yaml").write_text(CONFIG_SCHEMA)
+    (tmp_path / "defaults").mkdir()
+    (tmp_path / "defaults" / "defaults.yaml").write_text(
+        "defaults:\n  nxos:\n    devices:\n      configuration:\n"
+        "        system:\n          mtu: 1500\n          hostname: switch\n"
+        "          servers: [a, b]\n"
+    )
+    (tmp_path / "data").mkdir()
+    devices = (
+        "nxos:\n  devices:\n    - name: leaf1\n      configuration:\n"
+        "        system:\n          mtu: 9216\n"
+        "    - name: leaf2\n      configuration:\n        system: {}\n"
+    )
+    (tmp_path / "data" / "devices.yaml").write_text(devices)
+    # Another file sets the hostname of leaf1, so it has no default there
+    (tmp_path / "data" / "hostnames.yaml").write_text(
+        "nxos:\n  devices:\n    - name: leaf1\n      configuration:\n"
+        "        system:\n          hostname: leaf-1\n"
+    )
+    (tmp_path / "data" / "global.yaml").write_text(
+        "nxos:\n  global:\n    configuration:\n      system:\n        mtu: 9216\n"
+    )
+    server = Server()
+    server.initialize(
+        {
+            "schemaPath": str(tmp_path / "nac" / "schema.yaml"),
+            "modelPaths": [str(tmp_path / "data")],
+        }
+    )
+
+    def hints(name: str) -> list[Any]:
+        found = server.workspace_default_hints(
+            {"path": normalize(tmp_path / "data" / name)}
+        )["hints"]
+        return [
+            (h["dataPath"], h["line"], [(d["key"], d["value"]) for d in h["defaults"]])
+            for h in found
+        ]
+
+    assert hints("devices.yaml") == [
+        (
+            ["nxos", "devices", 0, "configuration", "system"],
+            4,
+            [("servers", ["a", "b"])],
+        ),
+        (
+            ["nxos", "devices", 1, "configuration", "system"],
+            8,
+            [("mtu", 1500), ("hostname", "switch"), ("servers", ["a", "b"])],
+        ),
+    ]
+    # The defaults of devices' configuration apply to the global one too
+    assert hints("global.yaml") == [
+        (
+            ["nxos", "global", "configuration", "system"],
+            3,
+            [("hostname", "switch"), ("servers", ["a", "b"])],
+        )
+    ]

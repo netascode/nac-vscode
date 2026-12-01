@@ -17,23 +17,28 @@ import {
   FileChangeType,
   type Hover,
   type InitializeResult,
+  type InlayHint,
   type Location,
   MarkupKind,
   ProposedFeatures,
+  type Range,
   ResponseError,
+  SymbolKind,
   TextDocumentSyncKind,
   TextDocuments,
   type TextEdit,
+  type WorkspaceSymbol,
 } from "vscode-languageserver/node";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { contextAt, type DataPath, nodeAt } from "./cursor";
 import { Docs, type DocsSource } from "./docs";
+import { defaultHintText, effectiveDocument, effectiveHover } from "./effective";
 import { hoverText, keyItems, memberItems, nameHover, nameItems, valueItems } from "./features";
 import { dataPaths, NacFiles } from "./files";
 import { codeActions, renameEdit, scalarAt } from "./fixes";
 
 import { candidates, findPin, MIN_NAC_VALIDATE, type Pin, readManifest, supportsApi } from "./launch";
-import { documentSymbols } from "./outline";
+import { documentSymbols, matchesQuery, type NamedItem, namedItems } from "./outline";
 import { NOT_INSTALLED, nacModuleCalls, noSchemaMessage } from "./projects";
 import { findProvider } from "./provider/locate";
 import { Provider } from "./provider/plugin";
@@ -83,6 +88,8 @@ export interface InitializationOptions {
   renderProvider?: string;
   /** Whether the client downloads the provider if it is not installed (nac.render.download). */
   renderDownload?: boolean;
+  /** Whether to show the defaults of the keys a map doesn't set as inlay hints; default true. */
+  defaultHints?: boolean;
 }
 
 /** A schema to use if nac-validate finds none: of a module not installed yet. */
@@ -202,6 +209,7 @@ connection.onInitialize((params): InitializeResult => {
   const rootPath = options.rootPath ?? (root ? fileURLToPath(root) : undefined);
   rootDirectory = rootPath;
   ready = start(rootPath);
+  inlayHintRefresh = params.capabilities.workspace?.inlayHint?.refreshSupport === true;
   return {
     capabilities: {
       textDocumentSync: TextDocumentSyncKind.Incremental,
@@ -212,6 +220,8 @@ connection.onInitialize((params): InitializeResult => {
       referencesProvider: true,
       codeActionProvider: { codeActionKinds: [CodeActionKind.QuickFix] },
       renameProvider: { prepareProvider: true },
+      inlayHintProvider: options.defaultHints !== false,
+      workspaceSymbolProvider: true,
     },
   };
 });
@@ -626,6 +636,81 @@ connection.onRequest("nac/pathAt", async (params: { uri: string; position: { lin
   return path ? [...root, ...path] : null;
 });
 
+/**
+ * The effective value at a position of a data file, or at a data path of
+ * the file, once all data files are merged, as the text of a read-only
+ * document, with the file's data path to ask for it again; null if there is
+ * no data there.
+ */
+connection.onRequest(
+  "nac/effective",
+  async (params: { uri: string; position?: { line: number; character: number }; dataPath?: DataPath }) => {
+    const found = await nacDocument(params.uri);
+    if (!found || !workspace || isTemplate(found[0])) {
+      return null;
+    }
+    const [document, server] = found;
+    await sendNow(server, params.uri);
+    if (!sent.has(params.uri)) {
+      return null;
+    }
+    let dataPath = params.dataPath;
+    if (!dataPath && params.position) {
+      const text = document.getText();
+      const node = nodeAt(text, document.offsetAt(params.position));
+      dataPath = node?.path ?? contextAt(text, params.position.line, params.position.character)?.path;
+    }
+    const effective = dataPath?.length ? await server.workspaceEffective(fileURLToPath(params.uri), dataPath) : null;
+    return effective && dataPath ? { text: effectiveDocument(effective, rootDirectory), dataPath } : null;
+  },
+);
+
+// Whether the client asks for inlay hints again when told to
+let inlayHintRefresh = false;
+
+connection.languages.inlayHint.on((params) => orEmpty(defaultHints(params.textDocument.uri, params.range), []));
+
+/** The defaults of the keys each map of a data file doesn't set, at the end of the map's first line. */
+async function defaultHints(uri: string, range: Range): Promise<InlayHint[]> {
+  const found = await nacDocument(uri);
+  if (!found || !workspace || options.defaultHints === false || isTemplate(found[0])) {
+    return [];
+  }
+  const [document, server] = found;
+  await sendNow(server, uri);
+  if (!sent.has(uri)) {
+    return [];
+  }
+  const { hints } = await server.workspaceDefaultHints(fileURLToPath(uri));
+  const lines = document.getText().split(/\r?\n/);
+  return hints
+    .filter((h) => h.line >= range.start.line && h.line <= range.end.line && h.line < lines.length)
+    .map((h) => {
+      const { label, tooltip } = defaultHintText(h);
+      return {
+        position: { line: h.line, character: lines[h.line].length },
+        label,
+        tooltip: { kind: MarkupKind.Markdown, value: tooltip },
+        paddingLeft: true,
+      };
+    });
+}
+
+/** The effective value of the key or value at a position of a data file, for its hover, without YAML. */
+async function effectiveHoverAt(uri: string, position: { line: number; character: number }) {
+  const found = await nacDocument(uri);
+  if (!found || !workspace || isTemplate(found[0])) {
+    return null;
+  }
+  const [document, server] = found;
+  await sendNow(server, uri);
+  if (!sent.has(uri)) {
+    return null;
+  }
+  const node = nodeAt(document.getText(), document.offsetAt(position));
+  return node?.path.length ? server.workspaceEffective(fileURLToPath(uri), node.path, false) : null;
+}
+
 /** The rendered configuration of a device, for a preview. */
 connection.onRequest("nac/render", async (params: { device: string }): Promise<RenderedDevice> => {
   if (!(await ready) || !python) {
@@ -723,6 +808,10 @@ async function flush(): Promise<void> {
   void connection.sendNotification("nac/changed");
   if (workspace) {
     await validateWorkspace(server);
+    // The defaults of a file depend on what the other files set
+    if (inlayHintRefresh && options.defaultHints !== false) {
+      void connection.languages.inlayHint.refresh().catch(() => undefined);
+    }
     // What templates render to depends on the data, e.g. their variables
     if (renderBinary && documentsToSend.some((d) => !isTemplate(d))) {
       for (const document of documents.all().filter(isTemplate)) {
@@ -1142,10 +1231,91 @@ async function hover(uri: string, position: { line: number; character: number })
   }
   // The elements of a list's items
   const items = info.kinds.includes("list") && !info.children ? await server.schemaAt([...node.path, 0]) : null;
+  let value = hoverText(node.path, info, items, docs?.page(node.path));
+  if (!template) {
+    const effective = await effectiveHoverAt(uri, position).catch((error: Error) => {
+      // E.g. an older nac-vscode (nac.server.command) without workspace/effective
+      connection.console.error(`Cannot find the effective value: ${error.message}`);
+      return null;
+    });
+    const more = effective ? effectiveHover(effective, fileURLToPath(uri), rootDirectory) : undefined;
+    if (more) {
+      value += `\n\n---\n\n${more}`;
+    }
+  }
   return {
-    contents: { kind: MarkupKind.Markdown, value: hoverText(node.path, info, items, docs?.page(node.path)) },
+    contents: { kind: MarkupKind.Markdown, value },
     range: { start: document.positionAt(node.start), end: document.positionAt(node.end) },
   };
+}
+
+// The named items of each data file, by path, with the text they are of
+const itemCache = new Map<string, { text: string; items: NamedItem[] }>();
+
+/** How many symbols a search of the workspace returns at most. */
+const MAX_SYMBOLS = 1000;
+
+connection.onWorkspaceSymbol((params) => orEmpty(workspaceSymbols(params.query), []));
+
+/** The named list items of all data files whose name matches a search, e.g. devices, VRFs and interfaces. */
+async function workspaceSymbols(query: string): Promise<WorkspaceSymbol[]> {
+  if (!(await ready) || !python) {
+    return [];
+  }
+  const server = python;
+  // The files of the model, else the open data files
+  let paths: string[];
+  if (workspace) {
+    paths = (await server.request<{ files: { path: string }[] }>("workspace/files", {})).files.map((f) => f.path);
+  } else {
+    paths = documents
+      .all()
+      .filter((d) => d.uri.startsWith("file:") && !isTemplate(d) && files.isNac(fileURLToPath(d.uri), d.getText()))
+      .map((d) => fileURLToPath(d.uri));
+  }
+  const result: WorkspaceSymbol[] = [];
+  const seen = new Set<string>();
+  for (const file of paths) {
+    const uri = uriOf(file);
+    seen.add(file);
+    let text = documents.get(uri)?.getText();
+    if (text === undefined) {
+      text = await readFile(file, "utf-8").catch(() => undefined);
+    }
+    if (text === undefined) {
+      continue;
+    }
+    let cached = itemCache.get(file);
+    if (cached?.text !== text) {
+      const document = TextDocument.create(uri, "yaml", 0, text);
+      const symbols = await documentSymbols(document, async (listPath: DataPath) => {
+        const info = await server.schemaAt(listPath).catch(() => null);
+        return info?.primaryKey ? fields(info.primaryKey) : undefined;
+      });
+      cached = { text, items: namedItems(symbols) };
+      itemCache.set(file, cached);
+    }
+    for (const item of cached.items) {
+      if (result.length >= MAX_SYMBOLS) {
+        return result;
+      }
+      if (matchesQuery(item.name, query)) {
+        result.push({
+          name: item.name,
+          kind: SymbolKind.Object,
+          containerName: item.container || undefined,
+          location: { uri, range: item.selectionRange },
+        });
+      }
+    }
+  }
+  // Files that are no longer data
+  for (const file of itemCache.keys()) {
+    if (!seen.has(file)) {
+      itemCache.delete(file);
+    }
+  }
+  return result;
 }
 
 async function outline(uri: string): Promise<DocumentSymbol[]> {

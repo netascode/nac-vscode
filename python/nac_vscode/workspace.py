@@ -16,6 +16,7 @@ Errors in the merged model are shown in the files that define the value, found
 with the origins nac-yaml records while merging.
 """
 
+import io
 import os
 import re
 from collections.abc import Sequence
@@ -29,11 +30,15 @@ from nac_validate.schema import ReferenceIndex, schema_at, walk_data
 from nac_yaml.yaml import (
     YAML_SUFFIXES,
     MergeResult,
+    VaultTag,
     YamlRootError,
     find_yaml_files,
     merge_documents,
+    node_position,
     parse_yaml,
 )
+from ruamel.yaml import YAML
+from ruamel.yaml.comments import CommentedMap, CommentedSeq
 from ruamel.yaml.error import MarkedYAMLError
 
 from .diagnostics import (
@@ -114,6 +119,8 @@ class Workspace:
         self.version = 0
         self._merged: _Merged | None = None
         self._key_fields: dict[KeyPath, str | None] = {}
+        # The defaults' path of a path, by the path with positions as 0
+        self._defaults_paths: dict[KeyPath, tuple[Any, ...]] = {}
         for path, _explicit in find_yaml_files(self.model_paths):
             try:
                 text = Path(path).read_text(encoding="utf-8", errors="replace")
@@ -480,6 +487,189 @@ class Workspace:
                 )
             )
 
+    # Effective values
+
+    def effective_at(
+        self,
+        path: str | Path,
+        file_path: Sequence[Any],
+        defaults: Any = None,
+        *,
+        config_root: Sequence[Any] | None = None,
+        yaml: bool = True,
+    ) -> dict[str, Any] | None:
+        """The value at a path of a file's data once all files are merged:
+        the files that set it, in merge order, and the merged value as YAML,
+        with the defaults of keys that aren't set.
+
+        ``defaults`` is the content below the root ``defaults`` key of the
+        module's defaults.yaml; the ``defaults`` of the data override it, as
+        in the modules. For a scalar, only the last file's value is kept
+        (``kept``); a map or list is merged from all of them. Defaults are
+        filled in like the utils provider fills them into a device's
+        configuration, but only into maps the data has: a default doesn't
+        add a map the data doesn't have. ``config_root`` is where the
+        defaults of a device's configuration are, e.g. ``nxos.devices[0].
+        configuration``, as the utils provider takes them: they are also
+        those of the configurations of the same include elsewhere, e.g. of
+        ``global``, of device groups and of templates. Without ``yaml``,
+        e.g. for a hover, the YAML is left out.
+        """
+        merged = self._merge()
+        file = self.files.get(normalize(path))
+        if merged is None or file is None:
+            return None
+        merged_path = self._merged_path(merged, file.path, tuple(file_path))
+        if merged_path is None:
+            return None
+        value = _get(merged.result.data, merged_path)
+        container = isinstance(value, dict | list)
+        origins = merged.result.origins.get(merged_path) or []
+        sources = []
+        for i, origin in enumerate(origins):
+            source = self.files.get(origin.source)
+            if source is None or source.document is None:
+                continue
+            location = _at_path(
+                source.document, source.lines, list(origin.path), "", code="effective"
+            )
+            entry: dict[str, Any] = {
+                "path": source.path,
+                "range": location["range"],
+                "kept": container or i == len(origins) - 1,
+            }
+            if not container:
+                entry["value"] = _plain(_get(source.document, origin.path))
+            if source.yaml_error is not None:
+                # Of the last version that parsed: the place may have moved
+                entry["stale"] = True
+            sources.append(entry)
+        all_defaults = _deep_merge(
+            defaults if isinstance(defaults, dict) else {},
+            merged.result.data.get("defaults"),
+        )
+        default_tree = _defaults_at(
+            all_defaults, self._defaults_path(merged_path, config_root)
+        )
+        result: dict[str, Any] = {
+            "path": list(merged_path),
+            "kind": (
+                "map"
+                if isinstance(value, dict)
+                else "list"
+                if isinstance(value, list)
+                else "scalar"
+            ),
+            "sources": sources,
+        }
+        if yaml:
+            result["yaml"] = _effective_yaml(merged_path, value, default_tree)
+        if not container:
+            result["value"] = _plain(value)
+            if default_tree is not None and not isinstance(default_tree, dict):
+                result["default"] = _plain(default_tree)
+        return result
+
+    def _defaults_path(
+        self, path: KeyPath, config_root: Sequence[Any] | None
+    ) -> Sequence[Any]:
+        """The path whose defaults apply at a path: below a configuration of
+        the same include as a device's, the path below the device's."""
+        if (
+            config_root is None
+            or not config_root
+            or not isinstance(config_root[-1], str)
+        ):
+            return path
+        key = tuple(0 if isinstance(p, int) else p for p in path)
+        if key in self._defaults_paths:
+            return self._defaults_paths[key]
+        result = key
+        root = schema_at(self.validator.schema, tuple(config_root))
+        for i, segment in enumerate(key):
+            if root is None or segment != config_root[-1]:
+                continue
+            here = schema_at(self.validator.schema, key[: i + 1])
+            if here is not None and here.summary == root.summary:
+                result = (*config_root, *key[i + 1 :])
+                break
+        self._defaults_paths[key] = result
+        return result
+
+    def default_hints(
+        self,
+        path: str | Path,
+        defaults: Any = None,
+        *,
+        config_root: Sequence[Any] | None = None,
+    ) -> list[dict[str, Any]]:
+        """The defaults of the keys each map of a file doesn't set, once all
+        files are merged: a key another file sets has no default here.
+
+        Each map with any is given by its path in the file's data and the
+        line it starts at: of its key, or of its list item. Only scalar and
+        list defaults are given, as filled in by effective_at().
+        """
+        merged = self._merge()
+        file = self.files.get(normalize(path))
+        if (
+            merged is None
+            or file is None
+            or file.document is None
+            or file.yaml_error is not None
+        ):
+            return []
+        all_defaults = _deep_merge(
+            defaults if isinstance(defaults, dict) else {},
+            merged.result.data.get("defaults"),
+        )
+        if not isinstance(all_defaults, dict) or not all_defaults:
+            return []
+        origins = merged.result.origins
+        hints: list[dict[str, Any]] = []
+
+        def walk(node: Any, own: KeyPath, at: KeyPath, value: Any) -> None:
+            if isinstance(node, dict) and isinstance(value, dict):
+                if own and own[0] != "defaults":
+                    found = _defaults_at(
+                        all_defaults, self._defaults_path(at, config_root)
+                    )
+                    unset = (
+                        [
+                            {"key": str(k), "value": _plain_default(v)}
+                            for k, v in found.items()
+                            if k not in value and not isinstance(v, dict)
+                        ]
+                        if isinstance(found, dict)
+                        else []
+                    )
+                    position = node_position(file.document, own) if unset else None
+                    if position is not None:
+                        hints.append(
+                            {
+                                "dataPath": list(own),
+                                "line": position[0],
+                                "defaults": unset,
+                            }
+                        )
+                for key, child in node.items():
+                    if key in value:
+                        walk(child, (*own, key), (*at, key), value[key])
+            elif isinstance(node, list) and isinstance(value, list):
+                # The merged item of each of the file's items
+                index: dict[KeyPath, int] = {}
+                for j in range(len(value)):
+                    for origin in origins.get((*at, j)) or []:
+                        if origin.source == file.path:
+                            index[tuple(origin.path)] = j
+                for i, child in enumerate(node):
+                    j = index.get((*own, i))
+                    if j is not None:
+                        walk(child, (*own, i), (*at, j), value[j])
+
+        walk(file.document, (), (), merged.result.data)
+        return hints
+
     # References
 
     def references_at(
@@ -711,6 +901,82 @@ class Workspace:
                 path.append(segment)
                 value = value[segment]
         return tuple(path)
+
+
+def _plain(value: Any) -> Any:
+    """A scalar as JSON can carry it; encrypted values are not shown."""
+    if isinstance(value, VaultTag):
+        return "!vault (encrypted)"
+    if value is None or isinstance(value, bool | int | float | str):
+        return value
+    return str(value)
+
+
+def _plain_default(value: Any) -> Any:
+    """A default as JSON can carry it: a scalar, or a list of them."""
+    if isinstance(value, list):
+        return [_plain(v) for v in value]
+    return _plain(value)
+
+
+def _deep_merge(base: Any, override: Any) -> Any:
+    """Maps merged key by key; any other value of ``override`` replaces."""
+    if not isinstance(base, dict) or not isinstance(override, dict):
+        return override if override is not None else base
+    result = dict(base)
+    for key, value in override.items():
+        result[key] = _deep_merge(result.get(key), value)
+    return result
+
+
+def _defaults_at(defaults: Any, path: Sequence[Any]) -> Any:
+    """The defaults at a data path; defaults have no list positions."""
+    for segment in path:
+        if isinstance(segment, int):
+            continue
+        if not isinstance(defaults, dict) or segment not in defaults:
+            return None
+        defaults = defaults[segment]
+    return defaults
+
+
+def _effective_yaml(path: Sequence[Any], value: Any, defaults: Any) -> str:
+    """The merged value at a path as YAML below its last key (a list item
+    below the key of its list), with the defaults of keys it doesn't set
+    marked ``# default``."""
+    tree = _with_defaults(value, defaults)
+    if path and isinstance(path[-1], int):
+        tree = CommentedSeq([tree])
+        path = path[:-1]
+    wrapped = CommentedMap()
+    wrapped[next((p for p in reversed(path) if isinstance(p, str)), "value")] = tree
+    yaml = YAML()
+    yaml.default_flow_style = False
+    yaml.indent(mapping=2, sequence=4, offset=2)
+    yaml.width = 4096
+    stream = io.StringIO()
+    yaml.dump(wrapped, stream)
+    return stream.getvalue()
+
+
+def _with_defaults(value: Any, defaults: Any) -> Any:
+    """A copy of a merged value to write as YAML, with defaults filled into
+    its maps; each default is marked with a comment."""
+    if isinstance(value, dict):
+        result = CommentedMap()
+        own = defaults if isinstance(defaults, dict) else {}
+        for key, item in value.items():
+            result[key] = _with_defaults(item, own.get(key))
+        for key, default in own.items():
+            if key in value or isinstance(default, dict):
+                continue
+            result[key] = _with_defaults(default, None)
+            result.yaml_add_eol_comment("# default", key, column=0)
+        return result
+    if isinstance(value, list):
+        # The defaults of a list apply to each of its items
+        return CommentedSeq(_with_defaults(item, defaults) for item in value)
+    return _plain(value)
 
 
 def _get(data: Any, path: Sequence[Any]) -> Any:

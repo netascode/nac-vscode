@@ -78,3 +78,46 @@ function label(item: unknown, fields: string[]): string | undefined {
 function range(document: TextDocument, start: number, end: number): Range {
   return { start: document.positionAt(start), end: document.positionAt(end) };
 }
+
+/** A named list item of a file's outline, for a search of the workspace. */
+export interface NamedItem {
+  name: string;
+  /** The names of the keys and items it is in, below the root key: `devices › LEAF1 › interfaces › ethernets`. */
+  container: string;
+  range: Range;
+  selectionRange: Range;
+}
+
+/** The list items of an outline named by a key, e.g. devices, VRFs, interfaces; items named by their position are left out. */
+export function namedItems(symbols: DocumentSymbol[], ancestors: string[] = []): NamedItem[] {
+  const result: NamedItem[] = [];
+  for (const symbol of symbols) {
+    if (symbol.kind === SymbolKind.Object && !/^\[\d+\]$/.test(symbol.name)) {
+      result.push({
+        name: symbol.name,
+        container: ancestors.slice(1).join(" › "),
+        range: symbol.range,
+        selectionRange: symbol.selectionRange,
+      });
+    }
+    result.push(...namedItems(symbol.children ?? [], [...ancestors, symbol.name]));
+  }
+  return result;
+}
+
+/** Whether a name matches a search: its characters in order, ignoring case (`lf1` matches `LEAF1`). */
+export function matchesQuery(name: string, query: string): boolean {
+  const text = name.toLowerCase();
+  let at = 0;
+  for (const char of query.toLowerCase()) {
+    if (char === " ") {
+      continue;
+    }
+    at = text.indexOf(char, at);
+    if (at < 0) {
+      return false;
+    }
+    at++;
+  }
+  return true;
+}

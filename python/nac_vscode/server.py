@@ -10,6 +10,10 @@
 - ``workspace/update`` and ``workspace/remove`` set and forget the text of
   an open file of the model; ``workspace/validate`` returns the diagnostics
   of all its files, including those of the merged model.
+- ``workspace/effective`` returns the merged value at a path of a file's
+  data, the files that set it, and the defaults of keys that aren't set;
+  ``workspace/defaultHints`` the defaults of the keys each map of a file
+  doesn't set.
 - ``references/at`` returns the definitions and usages of a reference or
   reference target, ``references/choices`` the names of a kind,
   ``references/occurrences`` every place a name is written, for renaming.
@@ -65,6 +69,8 @@ class Server:
             "workspace/files": self.workspace_files,
             "schema/index": self.schema_index,
             "references/at": self.references_at,
+            "workspace/effective": self.workspace_effective,
+            "workspace/defaultHints": self.workspace_default_hints,
             "references/choices": self.references_choices,
             "references/occurrences": self.references_occurrences,
             "template/validate": self.template_validate,
@@ -225,6 +231,26 @@ class Server:
             ]
         }
 
+    def workspace_effective(self, params: dict[str, Any]) -> dict[str, Any] | None:
+        """The merged value at a path of a file's data, and the files that set it."""
+        return self._workspace().effective_at(
+            params["path"],
+            params.get("dataPath") or [],
+            self._info().defaults,
+            config_root=self._config_root(),
+            yaml=params.get("yaml", True),
+        )
+
+    def workspace_default_hints(self, params: dict[str, Any]) -> dict[str, Any]:
+        """The defaults of the keys each map of a file doesn't set."""
+        return {
+            "hints": self._workspace().default_hints(
+                params["path"],
+                self._info().defaults,
+                config_root=self._config_root(),
+            )
+        }
+
     def references_at(self, params: dict[str, Any]) -> dict[str, Any] | None:
         return self._workspace().references_at(
             params["path"], params.get("dataPath") or []
@@ -288,6 +314,10 @@ class Server:
             for d in devices or []
             if isinstance(d, dict)
         }
+
+    def _config_root(self) -> tuple[Any, ...]:
+        """Where the utils provider takes the defaults of devices from."""
+        return (self.arch, "devices", 0, "configuration")
 
     def _workspace(self) -> Workspace:
         if self.workspace is None:

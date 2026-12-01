@@ -13,6 +13,7 @@ import {
 import type { Diagnostic, Location } from "vscode-languageserver";
 
 import type { DataPath } from "./cursor";
+import type { DefaultHint, EffectiveValue } from "./effective";
 import { spawnable } from "./launch";
 
 export interface SchemaChild {
@@ -200,6 +201,15 @@ export class PythonServer {
 
   referencesAt(path: string, dataPath: DataPath): Promise<References | null> {
     return this.request("references/at", { path, dataPath });
+  }
+
+  /** Without `yaml`, e.g. for a hover, the result has no YAML of the value. */
+  workspaceEffective(path: string, dataPath: DataPath, yaml = true): Promise<EffectiveValue | null> {
+    return this.request("workspace/effective", { path, dataPath, yaml });
+  }
+
+  workspaceDefaultHints(path: string): Promise<{ hints: DefaultHint[] }> {
+    return this.request("workspace/defaultHints", { path });
   }
 
   referencesOccurrences(path: string, dataPath: DataPath, newName?: string): Promise<Occurrences | null> {
