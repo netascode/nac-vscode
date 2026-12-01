@@ -32,6 +32,7 @@ import { type DownloadedProvider, downloadProvider } from "../server/provider/do
 import { findProvider, lockedProvider } from "../server/provider/locate";
 import { type DownloadedModule, downloadModule, type ModuleWithoutSchema } from "../server/registry";
 import { isLocalSource, providerConstraints, registryModule } from "../server/terraform";
+import { EFFECTIVE_SCHEME, EffectiveValues } from "./effective";
 import { type PreviewSource, Previews, SCHEME } from "./preview";
 import { activePython, pythonApi } from "./python";
 import { RedHatYaml } from "./redhat";
@@ -85,6 +86,7 @@ const IDLE: Status = {
 };
 
 const previews = new Previews((root) => servers.get(root), chooseProject);
+const effectiveValues = new EffectiveValues((file) => serverOf(file.fsPath)?.client);
 const tree = new ProjectsTree(() => [...servers.values()]);
 const tasks = new NacTasks(
   () => [...servers.values()],
@@ -112,6 +114,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api> {
     log,
     item,
     vscode.workspace.registerTextDocumentContentProvider(SCHEME, previews),
+    vscode.workspace.registerTextDocumentContentProvider(EFFECTIVE_SCHEME, effectiveValues),
+    vscode.commands.registerCommand("nac.showEffectiveValue", () => effectiveValues.show()),
     vscode.commands.registerCommand("nac.renderDevice", (resource?: vscode.Uri) => previews.open(resource)),
     vscode.commands.registerCommand("nac.restartServer", () => restartAll(context, true)),
     vscode.commands.registerCommand(
@@ -632,6 +636,7 @@ class ProjectServer implements PreviewSource {
         render: config.get<boolean>("render.enabled"),
         renderProvider: config.get<string>("render.providerPath") || undefined,
         renderDownload: config.get<boolean>("render.download") && vscode.workspace.isTrusted,
+        defaultHints: config.get<boolean>("inlayHints.defaults"),
       },
       outputChannel: this.output,
     };
@@ -639,6 +644,7 @@ class ProjectServer implements PreviewSource {
     this.client = client;
     client.onNotification("nac/changed", () => {
       previews.refresh();
+      effectiveValues.refresh();
       tree.refresh();
     });
     client.onNotification("nac/status", (status: Status) => {
@@ -650,6 +656,7 @@ class ProjectServer implements PreviewSource {
     await client.start();
     // Open previews, of the server before a restart
     previews.refresh();
+    effectiveValues.refresh();
     // The documentation links, once the index is there
     void docsSource.then((source) => {
       if (this.client === client) {

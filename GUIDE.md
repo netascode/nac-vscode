@@ -74,6 +74,22 @@ There's no need to restart anything after `terraform init` or `tofu init`. When 
 
 It also restarts when you save a `.tf` or `.tofu` file with a change that matters, such as another module version or other `yaml_directories` or `yaml_files`. This also works with `TF_DATA_DIR`, and when `.terraform` is excluded in `files.watcherExclude`.
 
+## Effective values
+
+The data files are merged in the order the **Data** group of the Projects view shows: maps are merged key by key, a scalar of a map is replaced by the value of a later file, and list items are merged when they have no conflicting values. Items that do conflict, e.g. the same device with two URLs, stay two items, which nac-validate reports as duplicates.
+
+When a key is set in more than one file, its hover says which value is kept, and links to the files whose values it overrides. When a map or list item is merged from several files, the hover lists them. When a value equals its default, the hover says the key can be left out.
+
+**NAC: Show Effective Value**, in the editor's context menu, opens the merged value of the key at the cursor, or of the map the cursor is in, beside the editor. Its header lists the files that set it. Keys that aren't set get their default, marked `# default`. Defaults come from the module's `defaults.yaml`, overridden by the `defaults` of your data. The defaults of a device's configuration also apply to the configuration of `global`, device groups and templates. To keep the document short, defaults are only filled into maps the data has: the defaults of a map you don't configure aren't shown. The document follows changes to the data.
+
+The same defaults show as inlay hints at the end of each map's first line, e.g. `mtu: 1500, hostname: switch` after `system:`, with three at most and the rest in the tooltip. A key another data file sets has no hint. `nac.inlayHints.defaults` turns them off, and `editor.inlayHints.enabled` turns all inlay hints on or off, or shows them only while you hold **Ctrl+Alt**.
+
+## Go to Symbol in Workspace
+
+**Ctrl+T** (**Cmd+T** on macOS) searches the named list items of all data files: devices, device groups, VRFs, interfaces and other items, named like in the outline by their primary key, or by `name` or `id` where the schema has none. Each result shows the keys and items it's in, e.g. `devices › LEAF1 › configuration › interfaces › ethernets`. The search matches the characters of a name in order, so `lf1` finds `LEAF1`.
+
+The effective value is that of the merged data. It doesn't include what rendering adds for each device: the configuration of `global`, device groups, template instances and templates. For that, open the device's rendered configuration (**NAC: Render Device Configuration**).
+
 ## Projects view
 
 The **Network as Code** view in the Explorer shows each project as its server sees it:
@@ -174,6 +190,7 @@ The settings that point to programs (`nac.server.command`, `nac.render.providerP
 |---|---|
 | **NAC: Render Device Configuration** | Open a device's rendered configuration |
 | **NAC: Restart Server** | Look for projects again and restart their servers |
+| **NAC: Show Effective Value** | Open the value at the cursor once all data files are merged: the files that set it, and the defaults of the keys it doesn't set, marked `# default` |
 | **NAC: Reveal in Schema** | Select the schema's place of the key or value at the cursor in the Projects view |
 | **NAC: Find in Schema** | Search the keys of a project's schema |
 | **NAC: Open Documentation** | Open the page of netascode.cisco.com for the key at the cursor |
@@ -190,6 +207,7 @@ The settings that point to programs (`nac.server.command`, `nac.render.providerP
 | `nac.schemaPath` | | Schema file; if empty, found the same way nac-validate finds it |
 | `nac.rulesPaths` | | Rule directories, used with `nac.schemaPath` |
 | `nac.rules.enabled` | `false` | Run the rules on each file (trusted workspaces only) |
+| `nac.inlayHints.defaults` | `true` | Show the defaults of the keys a map doesn't set as inlay hints |
 | `nac.schema.download` | `true` | Download the module's schema from the Terraform Registry while the module isn't installed |
 | `nac.render.enabled` | `true` | Render templates with the installed utils provider (trusted workspaces only) |
 | `nac.render.providerPath` | | A `terraform-provider-utils` binary to render with instead (user settings only) |

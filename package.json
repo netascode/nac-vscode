@@ -4,6 +4,11 @@
   "description": "Validation, completion and hover for Network as Code data files and templates",
   "version": "0.1.0",
   "publisher": "netascode",
+  "icon": "images/icon.png",
+  "galleryBanner": {
+    "color": "#07182d",
+    "theme": "dark"
+  },
   "license": "MPL-2.0",
   "private": true,
   "homepage": "https://github.com/netascode/nac-vscode#readme",
@@ -70,6 +75,11 @@
           "default": [],
           "description": "Rule directories, used with nac.schemaPath.",
           "scope": "machine-overridable"
+        },
+        "nac.inlayHints.defaults": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the defaults of the keys a map doesn't set, once all data files are merged, as inlay hints at the end of the map's first line. editor.inlayHints.enabled turns all inlay hints on and off."
         },
         "nac.rules.enabled": {
           "type": "boolean",
@@ -153,6 +163,11 @@
       {
         "command": "nac.revealInSchema",
         "title": "Reveal in Schema",
+        "category": "NAC"
+      },
+      {
+        "command": "nac.showEffectiveValue",
+        "title": "Show Effective Value",
         "category": "NAC"
       },
       {
@@ -254,6 +269,10 @@
           "when": "nac.hasProjects"
         },
         {
+          "command": "nac.showEffectiveValue",
+          "when": "nac.hasProjects && editorLangId == yaml"
+        },
+        {
           "command": "nac.openDocs",
           "when": "nac.hasProjects && editorLangId =~ /^(yaml|nac-tftpl)$/"
         },
@@ -336,6 +355,11 @@
           "command": "nac.openDocs",
           "when": "nac.hasProjects && resourceScheme == file && editorLangId =~ /^(yaml|nac-tftpl)$/",
           "group": "navigation@91"
+        },
+        {
+          "command": "nac.showEffectiveValue",
+          "when": "nac.hasProjects && resourceScheme == file && editorLangId == yaml",
+          "group": "navigation@92"
         }
       ]
     },

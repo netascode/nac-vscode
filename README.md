@@ -7,9 +7,11 @@ Validation, completion and hover for [Network as Code](https://netascode.cisco.c
 - **Errors as you type:** YAML syntax and schema errors at the key they belong to, and errors that only show once all data files are merged, such as references to names that aren't defined or keys that must be unique across files.
 - **Completion** of keys and values, required keys first, with allowed values and defaults.
 - **Hover:** type, limits, allowed values, the default from the module's `defaults.yaml`, and a link to the key's page of the [data model documentation](https://netascode.cisco.com/docs/data_models/overview/).
+- **Effective value:** the hover of a key set in several data files says which value is kept once they're merged, and which it overrides, and when a value equals its default. **NAC: Show Effective Value** opens the merged value at the cursor, with the files that set it and the defaults of the keys that aren't set.
 - **References:** go to definition, find all usages, and rename (**F2**) a name across files.
 - **Quick fixes** for misspelt values, keys and references, missing required keys, and `# nac-validate: ignore[...]` comments for rule violations.
-- **Outline** of each file, with list items named by their primary key (`devices › LEAF1`).
+- **Defaults as inlay hints:** at the end of a map's first line, the defaults of the keys it doesn't set, once all data files are merged (`nac.inlayHints.defaults`).
+- **Outline** of each file, with list items named by their primary key (`devices › LEAF1`), and **Go to Symbol in Workspace** (**Ctrl+T** / **Cmd+T**) across all data files: devices, VRFs, interfaces and other items named by their key.
 - **Semantic rules** (optional): the module's rules on the merged data.
 - **Templates** (`*.yaml.tftpl`): highlighting, and the YAML around `%{ }` and `${ }` checked against the schema, with completion of variables and functions inside `${ }`.
 - **Rendering:** with the Terraform utils provider, templates are rendered for each device like `terraform plan` does, and **NAC: Render Device Configuration** previews a device's configuration as you edit.

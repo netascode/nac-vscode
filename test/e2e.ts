@@ -291,6 +291,49 @@ async function main(): Promise<void> {
     hovers.push(ms);
   }
   assert.match((hover!.contents as MarkupContent).value, /\*\*url\*\*: string \(required\)/);
+
+  // Effective value: a file merged after the inventory, open but not on disk, overrides a variable
+  const override = path.join(DATA, "zz_e2e_override.nac.yaml");
+  await client.open(override, "nxos:\n  global:\n    variables:\n      bgp_asn: 65001\n");
+  const asnLine = text.split("\n").findIndex((l) => l.includes("bgp_asn: 65000"));
+  const asnHover = ((await client.hover(inventory, asnLine, 7))!.contents as MarkupContent).value;
+  assert.match(asnHover, /\*\*Effective value:\*\* `65001`, from \[[^\]]*zz_e2e_override\.nac\.yaml:4\]/);
+  assert.match(asnHover, /Overrides this file \(`65000`\)/);
+  const effective = await client.connection.sendRequest<{ text: string; dataPath: unknown[] } | null>("nac/effective", {
+    uri: pathToFileURL(inventory).href,
+    position: { line: asnLine, character: 7 },
+  });
+  assert.deepEqual(effective?.dataPath, ["nxos", "global", "variables", "bgp_asn"]);
+  assert.match(effective!.text, /^# Set in [^\n]*zz_e2e_override\.nac\.yaml:4 /m);
+  assert.match(effective!.text, /\nbgp_asn: 65001\n$/);
+  await client.connection.sendNotification("textDocument/didClose", {
+    textDocument: { uri: pathToFileURL(override).href },
+  });
+
+  // Inlay hints: the module's default of `managed` at each device, which none sets
+  const inlay = await client.connection.sendRequest<{ position: { line: number }; label: string }[] | null>(
+    "textDocument/inlayHint",
+    {
+      textDocument: { uri: pathToFileURL(inventory).href },
+      range: { start: { line: 0, character: 0 }, end: { line: text.split("\n").length, character: 0 } },
+    },
+  );
+  const leaf1Line = text.split("\n").findIndex((l) => l.includes("- name: LEAF1"));
+  assert.ok(
+    inlay?.some((h) => h.position.line === leaf1Line && h.label === "managed: true"),
+    JSON.stringify(inlay),
+  );
+
+  // Workspace symbols: devices and other named items of all data files
+  const found = await client.connection.sendRequest<
+    { name: string; containerName?: string; location: { uri: string } }[] | null
+  >("workspace/symbol", { query: "leaf1" });
+  assert.ok(
+    found?.some(
+      (s) => s.name === "LEAF1" && s.containerName === "devices" && s.location.uri === pathToFileURL(inventory).href,
+    ),
+    JSON.stringify(found),
+  );
   // Windows line endings (CRLF): the same errors at the same lines, and hover
   const crlf = text.replace(/\r?\n/g, "\r\n");
   assert.deepEqual((await client.change(inventory, crlf)).diagnostics, []);
@@ -585,6 +628,29 @@ async function main(): Promise<void> {
     bigCompletion.push(ms);
   }
   record("completion of keys, 300 devices (2,402 lines)", bigCompletion);
+  const bigLines = bigKey.split("\n").length;
+  const bigHints: number[] = [];
+  for (let i = 0; i < 10; i++) {
+    const [hints, ms] = await timed(() =>
+      client.connection.sendRequest<unknown[] | null>("textDocument/inlayHint", {
+        textDocument: { uri: pathToFileURL(big).href },
+        range: { start: { line: 0, character: 0 }, end: { line: bigLines, character: 0 } },
+      }),
+    );
+    // Every device sets managed, the only default of a device in the fixtures: the file is walked, nothing found
+    assert.deepEqual(hints, []);
+    bigHints.push(ms);
+  }
+  record("inlay hints of defaults, whole file, 300 devices (2,402 lines)", bigHints);
+  const bigSymbols: number[] = [];
+  for (let i = 0; i < 10; i++) {
+    const [symbols, ms] = await timed(() =>
+      client.connection.sendRequest<unknown[] | null>("workspace/symbol", { query: `leaf${i}` }),
+    );
+    assert.ok((symbols?.length ?? 0) > 0);
+    bigSymbols.push(ms);
+  }
+  record("workspace symbols, all data files with 300 devices", bigSymbols);
 
   await client.connection.sendRequest("shutdown");
   await client.connection.sendNotification("exit");
