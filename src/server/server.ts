@@ -10,6 +10,8 @@ import * as path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   CodeActionKind,
+  type CodeLens,
+  CodeLensRefreshRequest,
   type CompletionItem,
   createConnection,
   type Diagnostic,
@@ -32,12 +34,21 @@ import {
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { contextAt, type DataPath, nodeAt } from "./cursor";
 import { Docs, type DocsSource } from "./docs";
-import { defaultHintText, effectiveDocument, effectiveHover } from "./effective";
+import { defaultHintText, defaultsHover, effectiveDocument, effectiveHover, startsWith } from "./effective";
 import { hoverText, keyItems, memberItems, nameHover, nameItems, valueItems } from "./features";
 import { comparablePath, dataPaths, NacFiles } from "./files";
 import { codeActions, renameEdit, scalarAt } from "./fixes";
 
-import { candidates, findPin, MIN_NAC_VALIDATE, type Pin, readManifest, supportsApi } from "./launch";
+import {
+  candidates,
+  compatibleReleases,
+  editorReleases,
+  findPin,
+  isCompatible,
+  MIN_NAC_VALIDATE,
+  type Pin,
+  readManifest,
+} from "./launch";
 import { documentSymbols, matchesQuery, type NamedItem, namedItems } from "./outline";
 import { NOT_INSTALLED, nacModuleCalls, noSchemaMessage } from "./projects";
 import { findProvider } from "./provider/locate";
@@ -88,8 +99,10 @@ export interface InitializationOptions {
   renderProvider?: string;
   /** Whether the client downloads the provider if it is not installed (nac.render.download). */
   renderDownload?: boolean;
-  /** Whether to show the defaults of the keys a map doesn't set as inlay hints; default true. */
+  /** Whether to show the defaults of the keys a map doesn't set as inlay hints; default false, hovers show them. */
   defaultHints?: boolean;
+  /** Whether to show code lenses: references of named items, rendering devices, a template's devices; default true. */
+  codeLens?: boolean;
 }
 
 /** A schema to use if nac-validate finds none: of a module not installed yet. */
@@ -139,7 +152,7 @@ function fallback(rootPath: string | undefined): Fallback | undefined {
 export interface ProjectInfo {
   /** The NAC module calls of the project. */
   modules: { name: string; source: string; version?: string }[];
-  /** The module that pins nac-validate: installed, or of the fallback schema. */
+  /** The module whose manifest names the nac-validate version it was tested with: installed, or of the fallback schema. */
   pin?: { module: string; nacValidate: string };
   nacValidate?: { version: string; launch: string };
   /** `fallback`: of a module not installed yet (a local one, or downloaded), not found by nac-validate. */
@@ -210,6 +223,7 @@ connection.onInitialize((params): InitializeResult => {
   rootDirectory = rootPath;
   ready = start(rootPath);
   inlayHintRefresh = params.capabilities.workspace?.inlayHint?.refreshSupport === true;
+  codeLensRefresh = params.capabilities.workspace?.codeLens?.refreshSupport === true;
   return {
     capabilities: {
       textDocumentSync: TextDocumentSyncKind.Incremental,
@@ -220,7 +234,8 @@ connection.onInitialize((params): InitializeResult => {
       referencesProvider: true,
       codeActionProvider: { codeActionKinds: [CodeActionKind.QuickFix] },
       renameProvider: { prepareProvider: true },
-      inlayHintProvider: options.defaultHints !== false,
+      inlayHintProvider: options.defaultHints === true,
+      codeLensProvider: options.codeLens !== false ? { resolveProvider: true } : undefined,
       workspaceSymbolProvider: true,
     },
   };
@@ -238,9 +253,9 @@ async function start(rootPath: string | undefined): Promise<boolean> {
   const backup = installed || options.schemaPath ? undefined : fallback(rootPath);
   const pin = installed ?? backup?.pin;
   const notes: string[] = [];
-  if (pin && !supportsApi(pin.version)) {
+  if (pin && !editorReleases(pin.version)) {
     notes.push(
-      `${pin.module} pins nac-validate ${pin.version}; the editor needs ${MIN_NAC_VALIDATE} or later, so results may differ from CI`,
+      `${pin.module} was tested with nac-validate ${pin.version}; the editor needs ${MIN_NAC_VALIDATE} or later, which isn't compatible with it (${compatibleReleases(pin.version)}), so results may differ from CI`,
     );
   }
   const tried: string[] = [];
@@ -337,8 +352,10 @@ async function start(rootPath: string | undefined): Promise<boolean> {
     files = new NacFiles(rootPath, result.rootKeys, options.files, directories, excluded);
     workspace = modelPaths !== undefined;
     templateRoot = result.templateRoot ?? undefined;
-    if (pin && supportsApi(pin.version) && result.nacValidate !== pin.version) {
-      notes.push(`${pin.module} pins nac-validate ${pin.version}, running ${result.nacValidate}`);
+    if (pin && editorReleases(pin.version) && !isCompatible(result.nacValidate, pin.version)) {
+      notes.push(
+        `${pin.module} was tested with nac-validate ${pin.version}; running ${result.nacValidate}, which isn't compatible with it (${compatibleReleases(pin.version)})`,
+      );
     }
     const schema = result.schema.path ? `${result.schema.origin}: ${result.schema.path}` : result.schema.origin;
     const renderLine = renderStatus(rootPath);
@@ -665,15 +682,99 @@ connection.onRequest(
   },
 );
 
-// Whether the client asks for inlay hints again when told to
+// Whether the client asks for inlay hints and code lenses again when told to
 let inlayHintRefresh = false;
+let codeLensRefresh = false;
+
+/** What a code lens of the references of an item resolves with. */
+interface ReferencesLens {
+  uri: string;
+  dataPath: DataPath;
+}
+
+connection.onCodeLens((params) => orEmpty(codeLenses(params.textDocument.uri), []));
+connection.onCodeLensResolve((lens) => orEmpty(resolveLens(lens), lens));
+
+/**
+ * The code lenses of a file: above each item other data refers to by name,
+ * its references (resolved when shown); above each device, a button that
+ * renders its configuration; at the top of a template, the devices it
+ * applies to.
+ */
+async function codeLenses(uri: string): Promise<CodeLens[]> {
+  const found = await nacDocument(uri);
+  if (!found || !workspace || options.codeLens === false) {
+    return [];
+  }
+  const [document, server] = found;
+  const canRender = renderBinary !== undefined && renderProblem === undefined;
+  const top = { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } };
+  if (isTemplate(document)) {
+    const { devices } = await server.request<RenderInputs>("render/inputs", {
+      path: fileURLToPath(uri),
+      openTemplates: {},
+    });
+    const title = devices.length
+      ? `Applies to ${devices.length === 1 ? "1 device" : `${devices.length} devices`}`
+      : "Applies to no device";
+    return [
+      {
+        range: top,
+        command:
+          canRender && devices.length
+            ? { title: `${title}: render…`, command: "nac.renderDeviceFor", arguments: [uri] }
+            : { title, command: "" },
+      },
+    ];
+  }
+  await sendNow(server, uri);
+  if (!sent.has(uri)) {
+    return [];
+  }
+  const items = await server.request<{
+    targets: { dataPath: DataPath; line: number; kind: string }[];
+    devices: { name: string; line: number }[];
+  }>("workspace/lenses", { path: fileURLToPath(uri) });
+  const at = (line: number) => ({ start: { line, character: 0 }, end: { line, character: 0 } });
+  const lenses: CodeLens[] = items.targets.map((t) => ({
+    range: at(t.line),
+    data: { uri, dataPath: t.dataPath } satisfies ReferencesLens,
+  }));
+  if (canRender) {
+    for (const device of items.devices) {
+      lenses.push({
+        range: at(device.line),
+        command: { title: "Render configuration", command: "nac.renderDeviceOf", arguments: [uri, device.name] },
+      });
+    }
+  }
+  return lenses;
+}
+
+/** The references of an item, counted, to show them on a click. */
+async function resolveLens(lens: CodeLens): Promise<CodeLens> {
+  const data = lens.data as ReferencesLens | undefined;
+  if (!data || !python) {
+    return lens;
+  }
+  const found = await python.referencesAt(fileURLToPath(data.uri), data.dataPath);
+  const usages = locations(found?.usages ?? []);
+  return {
+    ...lens,
+    command: {
+      title: usages.length === 1 ? "1 reference" : `${usages.length} references`,
+      command: usages.length ? "nac.showReferences" : "",
+      arguments: usages.length ? [data.uri, lens.range.start, usages] : undefined,
+    },
+  };
+}
 
 connection.languages.inlayHint.on((params) => orEmpty(defaultHints(params.textDocument.uri, params.range), []));
 
 /** The defaults of the keys each map of a data file doesn't set, at the end of the map's first line. */
 async function defaultHints(uri: string, range: Range): Promise<InlayHint[]> {
   const found = await nacDocument(uri);
-  if (!found || !workspace || options.defaultHints === false || isTemplate(found[0])) {
+  if (!found || !workspace || options.defaultHints !== true || isTemplate(found[0])) {
     return [];
   }
   const [document, server] = found;
@@ -696,19 +797,42 @@ async function defaultHints(uri: string, range: Range): Promise<InlayHint[]> {
     });
 }
 
-/** The effective value of the key or value at a position of a data file, for its hover, without YAML. */
-async function effectiveHoverAt(uri: string, position: { line: number; character: number }) {
+/**
+ * What the hover of a key or value of a data file tells of the merged data:
+ * its effective value, and the defaults of the keys the map starting on its
+ * line doesn't set, as Markdown sections.
+ */
+async function mergedHover(uri: string, position: { line: number; character: number }): Promise<string[]> {
   const found = await nacDocument(uri);
   if (!found || !workspace || isTemplate(found[0])) {
-    return null;
+    return [];
   }
   const [document, server] = found;
   await sendNow(server, uri);
   if (!sent.has(uri)) {
-    return null;
+    return [];
   }
   const node = nodeAt(document.getText(), document.offsetAt(position));
-  return node?.path.length ? server.workspaceEffective(fileURLToPath(uri), node.path, false) : null;
+  if (!node?.path.length) {
+    return [];
+  }
+  const file = fileURLToPath(uri);
+  const [effective, { hints }] = await Promise.all([
+    server.workspaceEffective(file, node.path, false),
+    server.workspaceDefaultHints(file),
+  ]);
+  const sections: string[] = [];
+  const more = effective ? effectiveHover(effective, file, rootDirectory) : undefined;
+  if (more) {
+    sections.push(more);
+  }
+  // The maps whose first line this is: the hovered key's, the list item's of its first key, or both
+  for (const hint of hints) {
+    if (hint.line === position.line && startsWith(node.path, hint.dataPath)) {
+      sections.push(defaultsHover(hint));
+    }
+  }
+  return sections;
 }
 
 /** The rendered configuration of a device, for a preview. */
@@ -809,8 +933,12 @@ async function flush(): Promise<void> {
   if (workspace) {
     await validateWorkspace(server);
     // The defaults of a file depend on what the other files set
-    if (inlayHintRefresh && options.defaultHints !== false) {
+    if (inlayHintRefresh && options.defaultHints === true) {
       void connection.languages.inlayHint.refresh().catch(() => undefined);
+    }
+    // So do the references of a file's items
+    if (codeLensRefresh && options.codeLens !== false) {
+      void connection.sendRequest(CodeLensRefreshRequest.type).catch(() => undefined);
     }
     // What templates render to depends on the data, e.g. their variables
     if (renderBinary && documentsToSend.some((d) => !isTemplate(d))) {
@@ -1227,14 +1355,13 @@ async function hover(uri: string, position: { line: number; character: number })
   const items = info.kinds.includes("list") && !info.children ? await server.schemaAt([...node.path, 0]) : null;
   let value = hoverText(node.path, info, items, docs?.page(node.path));
   if (!template) {
-    const effective = await effectiveHoverAt(uri, position).catch((error: Error) => {
+    const sections = await mergedHover(uri, position).catch((error: Error) => {
       // E.g. an older nac-vscode (nac.server.command) without workspace/effective
       connection.console.error(`Cannot find the effective value: ${error.message}`);
-      return null;
+      return [];
     });
-    const more = effective ? effectiveHover(effective, fileURLToPath(uri), rootDirectory) : undefined;
-    if (more) {
-      value += `\n\n---\n\n${more}`;
+    if (sections.length) {
+      value += `\n\n---\n\n${sections.join("\n\n")}`;
     }
   }
   return {

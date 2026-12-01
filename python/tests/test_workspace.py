@@ -793,3 +793,60 @@ def test_default_hints(tmp_path: Path) -> None:
             [("hostname", "switch"), ("servers", ["a", "b"])],
         )
     ]
+
+
+def test_lens_items(server: Server, project: Path) -> None:
+    def items(name: str) -> dict[str, list[Any]]:
+        found = server.workspace_lenses({"path": file(project, name)})
+        return {
+            "targets": [
+                (t["dataPath"], t["line"], t["kind"]) for t in found["targets"]
+            ],
+            "devices": [(d["name"], d["line"]) for d in found["devices"]],
+        }
+
+    # Templates are referred to by name; devices aren't, but are devices
+    assert items("templates.yaml") == {
+        "targets": [
+            (["nxos", "templates", 0, "name"], 2, "template"),
+            (["nxos", "templates", 1, "name"], 3, "template"),
+        ],
+        "devices": [],
+    }
+    assert items("inventory.yaml") == {"targets": [], "devices": [("leaf1", 2)]}
+    # References of a target, as the lens counts them
+    references = server.references_at(
+        {
+            "path": file(project, "templates.yaml"),
+            "dataPath": ["nxos", "templates", 0, "name"],
+        }
+    )
+    assert references is not None
+    assert [Path(u["path"]).name for u in references["usages"]] == ["inventory.yaml"]
+
+
+def test_no_lenses_of_a_kind_nothing_refers_to(tmp_path: Path) -> None:
+    # Devices can be referred to, but nothing does: their counts would all be 0
+    (tmp_path / "nac").mkdir()
+    (tmp_path / "nac" / "schema.yaml").write_text(
+        SCHEMA.replace(
+            "devices: list(include('device'), primary_key='name', required=False)",
+            "devices: list(include('device'), primary_key='name', ref_name='device', "
+            "required=False)",
+        )
+    )
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "inventory.yaml").write_text(INVENTORY)
+    (tmp_path / "data" / "templates.yaml").write_text(TEMPLATES)
+    server = Server()
+    server.initialize(
+        {
+            "schemaPath": str(tmp_path / "nac" / "schema.yaml"),
+            "modelPaths": [str(tmp_path / "data")],
+        }
+    )
+    found = server.workspace_lenses(
+        {"path": normalize(tmp_path / "data" / "inventory.yaml")}
+    )
+    assert found["targets"] == []
+    assert [d["name"] for d in found["devices"]] == ["leaf1"]

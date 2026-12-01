@@ -56,9 +56,9 @@ Only the schema, the manifest, the defaults and `versions.tf` are downloaded. Th
 
 ### Which nac-validate runs
 
-The extension runs the nac-validate version the installed module pins in `nac/manifest.yaml`. It uses the first of these that starts:
+The installed module's `nac/manifest.yaml` names the nac-validate version the module was tested with. Like the `nac` CLI, the extension then runs the latest release compatible with it: that version or newer, below the next major version (the next minor version for 0.x). For a module tested with 2.1.0 that's `>=2.1.0,<3`. The extension needs 2.2.0 or later, so it runs `>=2.2.0,<3`. It uses the first of these that starts:
 1. `nac.server.command`, if set.
-2. `uvx` with the pinned version, if uv is installed and the pin is 2.2.0 or later.
+2. `uvx` with the latest compatible release, if uv is installed and one is 2.2.0 or later.
 3. `nac-vscode` of the active Python environment: the one the Python extension selected for the project, such as a `.venv` where you installed nac-vscode. Trusted workspaces only.
 4. `nac-vscode` on `PATH`.
 5. The nac-validate bundled with the extension, with the active Python environment's Python if it's 3.11 or later, else a Python 3.11 or later from `PATH`.
@@ -69,7 +69,7 @@ The Python extension is optional. When you select another Python environment, th
 
 There's no need to restart anything after `terraform init` or `tofu init`. When init finishes, the extension restarts the project's server once and switches to:
 - the installed module's schema and rules, instead of the downloaded schema;
-- the nac-validate version the module pins;
+- the latest nac-validate release compatible with the version the module was tested with;
 - the installed utils provider, for rendering templates.
 
 It also restarts when you save a `.tf` or `.tofu` file with a change that matters, such as another module version or other `yaml_directories` or `yaml_files`. This also works with `TF_DATA_DIR`, and when `.terraform` is excluded in `files.watcherExclude`.
@@ -82,19 +82,28 @@ When a key is set in more than one file, its hover says which value is kept, and
 
 **NAC: Show Effective Value**, in the editor's context menu, opens the merged value of the key at the cursor, or of the map the cursor is in, beside the editor. Its header lists the files that set it. Keys that aren't set get their default, marked `# default`. Defaults come from the module's `defaults.yaml`, overridden by the `defaults` of your data. The defaults of a device's configuration also apply to the configuration of `global`, device groups and templates. To keep the document short, defaults are only filled into maps the data has: the defaults of a map you don't configure aren't shown. The document follows changes to the data.
 
-The same defaults show as inlay hints at the end of each map's first line, e.g. `mtu: 1500, hostname: switch` after `system:`, with three at most and the rest in the tooltip. A key another data file sets has no hint. `nac.inlayHints.defaults` turns them off, and `editor.inlayHints.enabled` turns all inlay hints on or off, or shows them only while you hold **Ctrl+Alt**.
+The hover of a map's first line lists the defaults of the keys the map doesn't set: of a key such as `system:`, or of a list item's first key such as `- name: LEAF1`. A key another data file sets isn't listed. With `nac.inlayHints.defaults`, they also show as inlay hints at the end of that line, e.g. `mtu: 1500, hostname: switch` after `system:`, with three at most and the rest in the tooltip. `editor.inlayHints.enabled` turns all inlay hints on or off, or shows them only while you hold **Ctrl+Alt**.
+
+The effective value is that of the merged data. It doesn't include what rendering adds for each device: the configuration of `global`, device groups, template instances and templates. For that, open the device's rendered configuration (**NAC: Render Device Configuration**).
 
 ## Go to Symbol in Workspace
 
 **Ctrl+T** (**Cmd+T** on macOS) searches the named list items of all data files: devices, device groups, VRFs, interfaces and other items, named like in the outline by their primary key, or by `name` or `id` where the schema has none. Each result shows the keys and items it's in, e.g. `devices › LEAF1 › configuration › interfaces › ethernets`. The search matches the characters of a name in order, so `lf1` finds `LEAF1`.
 
-The effective value is that of the merged data. It doesn't include what rendering adds for each device: the configuration of `global`, device groups, template instances and templates. For that, open the device's rendered configuration (**NAC: Render Device Configuration**).
+## Code lenses
+
+Above each item that other data can refer to by name, such as a template or a VRF, a code lens counts its references once all data files are merged. Click it to see them. An item with **0 references** is defined but unused. Lenses only show for kinds the data refers to somewhere: where the schema doesn't make a field a reference, such as the device names of a device group, every count would be 0.
+
+Above each device, **Render configuration** opens its rendered configuration, when templates are rendered with the utils provider. At the top of a template, a code lens says how many devices it applies to; click it to pick one to render.
+
+`nac.codeLens.enabled` turns them off, and `editor.codeLens` turns all code lenses on and off.
+
 
 ## Projects view
 
 The **Network as Code** view in the Explorer shows each project as its server sees it:
 - the NAC module calls, and which nac-validate runs and how it was started;
-- **Schema:** where it comes from, and a browser of its keys. Expand a key for what it holds, with its type, whether it's required, allowed values and primary key; hover for the default, limits and more, like in a data file. The place templates render into is marked. The buttons copy a key's data path (`nxos.devices[].configuration`), open the key's page of the documentation, and open the schema file;
+- **Schema:** where it comes from, and a browser of its keys. Expand a key for what it holds, with its type, whether it's required, allowed values and primary key; hover for the default, limits and more, like in a data file, or open **Schema Details** below the view to keep them in sight for the selected key. The place templates render into is marked. The buttons copy a key's data path (`nxos.devices[].configuration`), open the key's page of the documentation, and open the schema file;
 - **Data:** the data files in the order they're merged, with paths the module call names that don't exist, and files that don't parse;
 - **Templates:** each template, which expands to the devices it applies to;
 - **Devices:** click a device, or its preview button, to open its rendered configuration;
@@ -139,7 +148,7 @@ The provider is kept in the extension's storage, one copy per version.
 ## Validating with the nac-validate CLI
 
 The checks as you type use the extension's own nac-validate server. To check a project exactly as CI does, run the task **nac-validate: validate \<project\>** (**Terminal › Run Task**, or **NAC: Validate with nac-validate**, also a button on each project in the Projects view). It runs the nac-validate command line in a terminal:
-- **Version:** the one the module pins, with `uvx`. Without uv, or without a pin: `nac-validate` of the active Python environment (trusted workspaces only), then on `PATH`, then the latest with `uvx`.
+- **Version:** the latest release compatible with the one the module was tested with, with `uvx`, as the `nac` CLI runs it. Without uv, or if the manifest names no version: `nac-validate` of the active Python environment (trusted workspaces only), then on `PATH`, then the latest with `uvx`.
 - **Schema and rules:** found like the extension finds them (`--artifacts`). With `nac.schemaPath`, that schema and `nac.rulesPaths`; before `terraform init`, the module's schema, and its rules if the module is local. The rules always run, whatever `nac.rules.enabled` says.
 - **Data:** the `yaml_directories`, `yaml_files`, `template_directories` and `template_files` of the module calls.
 
@@ -188,6 +197,7 @@ The settings that point to programs (`nac.server.command`, `nac.render.providerP
 
 | Command | |
 |---|---|
+| **NAC: Get Started** | Open the walkthrough of the extension |
 | **NAC: Render Device Configuration** | Open a device's rendered configuration |
 | **NAC: Restart Server** | Look for projects again and restart their servers |
 | **NAC: Show Effective Value** | Open the value at the cursor once all data files are merged: the files that set it, and the defaults of the keys it doesn't set, marked `# default` |
@@ -207,7 +217,8 @@ The settings that point to programs (`nac.server.command`, `nac.render.providerP
 | `nac.schemaPath` | | Schema file; if empty, found the same way nac-validate finds it |
 | `nac.rulesPaths` | | Rule directories, used with `nac.schemaPath` |
 | `nac.rules.enabled` | `false` | Run the rules on each file (trusted workspaces only) |
-| `nac.inlayHints.defaults` | `true` | Show the defaults of the keys a map doesn't set as inlay hints |
+| `nac.inlayHints.defaults` | `false` | Also show the defaults of the keys a map doesn't set as inlay hints; the hover lists them either way |
+| `nac.codeLens.enabled` | `true` | Show code lenses: references of named items, rendering devices, the devices of a template |
 | `nac.schema.download` | `true` | Download the module's schema from the Terraform Registry while the module isn't installed |
 | `nac.render.enabled` | `true` | Render templates with the installed utils provider (trusted workspaces only) |
 | `nac.render.providerPath` | | A `terraform-provider-utils` binary to render with instead (user settings only) |

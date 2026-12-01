@@ -76,10 +76,15 @@
           "description": "Rule directories, used with nac.schemaPath.",
           "scope": "machine-overridable"
         },
-        "nac.inlayHints.defaults": {
+        "nac.codeLens.enabled": {
           "type": "boolean",
           "default": true,
-          "description": "Show the defaults of the keys a map doesn't set, once all data files are merged, as inlay hints at the end of the map's first line. editor.inlayHints.enabled turns all inlay hints on and off."
+          "description": "Show code lenses: the references of each item other data refers to by name, a button that renders each device's configuration, and the devices a template applies to. editor.codeLens turns all code lenses on and off."
+        },
+        "nac.inlayHints.defaults": {
+          "type": "boolean",
+          "default": false,
+          "description": "Also show the defaults of the keys a map doesn't set, once all data files are merged, as inlay hints at the end of the map's first line; the hover of that line lists them either way. editor.inlayHints.enabled turns all inlay hints on and off."
         },
         "nac.rules.enabled": {
           "type": "boolean",
@@ -92,7 +97,7 @@
             "type": "string"
           },
           "default": [],
-          "description": "Command that starts the Python server (nac-vscode serve). Empty: uvx with the nac-validate version the module pins, nac-vscode of the active Python environment or on PATH, or the bundled nac-validate.",
+          "description": "Command that starts the Python server (nac-vscode serve). Empty: uvx with the latest nac-validate release compatible with the version the module was tested with, nac-vscode of the active Python environment or on PATH, or the bundled nac-validate.",
           "scope": "machine"
         },
         "nac.schema.download": {
@@ -171,6 +176,11 @@
         "category": "NAC"
       },
       {
+        "command": "nac.openWalkthrough",
+        "title": "Get Started",
+        "category": "NAC"
+      },
+      {
         "command": "nac.openDocs",
         "title": "Open Documentation",
         "category": "NAC",
@@ -237,12 +247,95 @@
         "path": "./syntaxes/nac-tftpl.tmLanguage.json"
       }
     ],
+    "walkthroughs": [
+      {
+        "id": "nac.gettingStarted",
+        "title": "Get Started with Network as Code",
+        "description": "Check, explore and render Network as Code data as you write it.",
+        "steps": [
+          {
+            "id": "project",
+            "title": "Open a Network as Code project",
+            "description": "A Terraform project that calls a NAC module, with its YAML data files.\n[Open Folder](command:workbench.action.files.openFolder)",
+            "media": {
+              "markdown": "media/walkthrough/project.md"
+            },
+            "completionEvents": [
+              "onContext:nac.hasProjects"
+            ]
+          },
+          {
+            "id": "status",
+            "title": "See what the extension found",
+            "description": "The NAC item in the status bar shows which nac-validate runs, the schema and the data files found.\n[Show Output](command:nac.showOutput)",
+            "media": {
+              "markdown": "media/walkthrough/status.md"
+            },
+            "completionEvents": [
+              "onCommand:nac.showOutput"
+            ]
+          },
+          {
+            "id": "schema",
+            "title": "Browse the schema",
+            "description": "Every key of the data model, with the details of the selected one.\n[Open the Network as Code View](command:nac.projects.focus)\n[Find in Schema](command:nac.findInSchema)",
+            "media": {
+              "markdown": "media/walkthrough/schema.md"
+            },
+            "completionEvents": [
+              "onView:nac.projects",
+              "onCommand:nac.findInSchema"
+            ]
+          },
+          {
+            "id": "editing",
+            "title": "Write data with help",
+            "description": "Checks as you type, completion, hover, quick fixes, references, and the effective value once all files are merged.\n[Show Effective Value](command:nac.showEffectiveValue)",
+            "media": {
+              "markdown": "media/walkthrough/editing.md"
+            },
+            "completionEvents": [
+              "onCommand:nac.showEffectiveValue"
+            ]
+          },
+          {
+            "id": "render",
+            "title": "Preview a device's configuration",
+            "description": "Render a device's configuration from the data and templates, as terraform plan does.\n[Render Device Configuration](command:nac.renderDevice)",
+            "media": {
+              "markdown": "media/walkthrough/render.md"
+            },
+            "completionEvents": [
+              "onCommand:nac.renderDevice"
+            ]
+          },
+          {
+            "id": "validate",
+            "title": "Validate as CI does",
+            "description": "Run the nac-validate command line, with the latest release compatible with the version the module was tested with.\n[Validate with nac-validate](command:nac.validateWithCli)",
+            "media": {
+              "markdown": "media/walkthrough/validate.md"
+            },
+            "completionEvents": [
+              "onCommand:nac.validateWithCli"
+            ]
+          }
+        ]
+      }
+    ],
     "views": {
       "explorer": [
         {
           "id": "nac.projects",
           "name": "Network as Code",
           "when": "nac.hasProjects"
+        },
+        {
+          "type": "webview",
+          "id": "nac.schemaDetails",
+          "name": "Schema Details",
+          "when": "nac.hasProjects",
+          "visibility": "collapsed"
         }
       ]
     },

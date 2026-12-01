@@ -164,6 +164,29 @@ export function defaultHintText(hint: DefaultHint): { label: string; tooltip: st
   };
 }
 
+/** How many defaults a hover lists, before "and N more". */
+const HOVERED = 10;
+
+/**
+ * The part of a hover that lists the defaults of the keys a map doesn't set,
+ * on the line the map starts at: of its key, or of its list item.
+ */
+export function defaultsHover(hint: DefaultHint): string {
+  const entries = hint.defaults.map((d) => code(`${d.key}: ${scalarText(d.value)}`));
+  const shown = entries.slice(0, HOVERED);
+  if (entries.length > HOVERED) {
+    shown.push(`${entries.length - HOVERED} more (NAC: Show Effective Value shows them all)`);
+  }
+  const listed = shown.length > 1 ? `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}` : shown[0];
+  const of = typeof hint.dataPath[hint.dataPath.length - 1] === "number" ? "this item" : "this map";
+  return `**Defaults of keys ${of} doesn't set:** ${listed}`;
+}
+
+/** Whether a data path is that of a map or one of its keys or values. */
+export function startsWith(dataPath: DataPath, prefix: DataPath): boolean {
+  return prefix.length <= dataPath.length && prefix.every((p, i) => p === dataPath[i]);
+}
+
 function scalarText(value: unknown): string {
   if (Array.isArray(value)) {
     return `[${value.map(scalarText).join(", ")}]`;

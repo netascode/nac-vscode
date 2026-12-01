@@ -91,17 +91,30 @@ export class ProjectsTree implements vscode.TreeDataProvider<Node> {
   }
 
   async resolveTreeItem(item: vscode.TreeItem, node: Node): Promise<vscode.TreeItem> {
-    if (node.kind === "schema") {
-      const info = await schemaAt(node.server, node.path);
-      if (info) {
-        const items =
-          info.kinds.includes("list") && !info.children ? await schemaAt(node.server, [...node.path, 0]) : null;
-        item.tooltip = new vscode.MarkdownString(
-          `${hoverText(node.path, info, items, this.docs?.page(node.path))}\n\n\`${dottedPath(node.path)}\``,
-        );
-      }
+    const details = await this.details(node);
+    if (details) {
+      item.tooltip = new vscode.MarkdownString(details);
     }
     return item;
+  }
+
+  /**
+   * What the schema says about a node's key, as Markdown, like the hover of
+   * the key in a data file, with its data path; for a node that is no key
+   * of the schema, nothing.
+   */
+  async details(node: unknown): Promise<string | undefined> {
+    const candidate = node as Node | undefined;
+    if (candidate?.kind !== "schema") {
+      return undefined;
+    }
+    const info = await schemaAt(candidate.server, candidate.path);
+    if (!info) {
+      return undefined;
+    }
+    const items =
+      info.kinds.includes("list") && !info.children ? await schemaAt(candidate.server, [...candidate.path, 0]) : null;
+    return `${hoverText(candidate.path, info, items, this.docs?.page(candidate.path))}\n\n\`${dottedPath(candidate.path)}\``;
   }
 
   getTreeItem(node: Node): vscode.TreeItem | Thenable<vscode.TreeItem> {
@@ -236,7 +249,7 @@ export class ProjectsTree implements vscode.TreeDataProvider<Node> {
         item(`module "${module.name}"`, {
           description: [module.source, module.version].filter(Boolean).join(" "),
           icon: "package",
-          tooltip: info.pin ? `${info.pin.module} pins nac-validate ${info.pin.nacValidate}` : undefined,
+          tooltip: info.pin ? `${info.pin.module} was tested with nac-validate ${info.pin.nacValidate}` : undefined,
         }),
       );
     }

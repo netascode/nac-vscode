@@ -13,7 +13,8 @@
 - ``workspace/effective`` returns the merged value at a path of a file's
   data, the files that set it, and the defaults of keys that aren't set;
   ``workspace/defaultHints`` the defaults of the keys each map of a file
-  doesn't set.
+  doesn't set; ``workspace/lenses`` the items of a file that can be
+  referred to by name, and its devices.
 - ``references/at`` returns the definitions and usages of a reference or
   reference target, ``references/choices`` the names of a kind,
   ``references/occurrences`` every place a name is written, for renaming.
@@ -71,6 +72,7 @@ class Server:
             "references/at": self.references_at,
             "workspace/effective": self.workspace_effective,
             "workspace/defaultHints": self.workspace_default_hints,
+            "workspace/lenses": self.workspace_lenses,
             "references/choices": self.references_choices,
             "references/occurrences": self.references_occurrences,
             "template/validate": self.template_validate,
@@ -250,6 +252,10 @@ class Server:
                 config_root=self._config_root(),
             )
         }
+
+    def workspace_lenses(self, params: dict[str, Any]) -> dict[str, Any]:
+        """The items of a file that can be referred to by name, and its devices."""
+        return self._workspace().lens_items(params["path"], self.arch)
 
     def references_at(self, params: dict[str, Any]) -> dict[str, Any] | None:
         return self._workspace().references_at(

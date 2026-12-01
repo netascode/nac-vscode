@@ -27,21 +27,21 @@ const on =
   (name: string) =>
     names.includes(name) ? `/usr/bin/${name}` : undefined;
 
-test("the pinned nac-validate with uvx, with the module's data and templates", () => {
+test("the latest compatible nac-validate with uvx, with the module's data and templates", () => {
   const root = project();
   const command = cliCommand({ root, pin: "2.2.0", which: on("uvx", "nac-validate") });
   assert.ok(!("error" in command));
   assert.equal(command.command, "/usr/bin/uvx");
   assert.deepEqual(command.args, [
     "--from",
-    "nac-validate==2.2.0",
+    "nac-validate>=2.2.0,<3",
     "nac-validate",
     "--artifacts",
     path.join(root, "data"),
     path.join(root, "extra.nac.yaml"),
     path.join(root, "templates"),
   ]);
-  assert.equal(command.label, "nac-validate 2.2.0 with uvx");
+  assert.equal(command.label, "nac-validate >=2.2.0,<3 with uvx");
 });
 
 test("which nac-validate runs", () => {

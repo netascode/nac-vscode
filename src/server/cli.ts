@@ -2,20 +2,20 @@
 // Copyright (c) 2026 Daniel Schmidt
 
 // The nac-validate command line of a project, as CI runs it, for the task
-// "nac-validate: validate <project>" (docs/architecture.md §2.5): the version
-// the module pins, the project's schema and rules, and the data and
-// templates of its module calls.
+// "nac-validate: validate <project>" (docs/architecture.md §2.5): the latest
+// release compatible with the version the module was tested with, the
+// project's schema and rules, and the data and templates of its module calls.
 
 import { existsSync } from "node:fs";
 import * as path from "node:path";
 
 import { dataPaths } from "./files";
-import { compareVersions, environmentCommand } from "./launch";
+import { compareVersions, compatibleReleases, environmentCommand } from "./launch";
 import { moduleCalls } from "./terraform";
 
 export interface CliOptions {
   root: string;
-  /** The nac-validate version the module pins. */
+  /** The nac-validate version the module was tested with. */
   pin?: string;
   /** `nac.schemaPath` and `nac.rulesPaths`. */
   schemaPath?: string;
@@ -52,16 +52,21 @@ export function cliCommand(options: CliOptions): CliCommand {
   };
 }
 
-/** The first of: the pinned version with uvx, the active Python environment's, the one on PATH, the latest with uvx. */
+/**
+ * The first of: the latest release compatible with the tested version, with
+ * uvx; the active Python environment's; the one on PATH; the latest with uvx.
+ */
 function cliExecutable(
   options: CliOptions,
   exists: (file: string) => boolean,
 ): { command: string[]; label: string; version?: string } | { error: string } {
   const uvx = options.which("uvx");
   if (uvx && options.pin) {
+    const releases = compatibleReleases(options.pin);
     return {
-      command: [uvx, "--from", `nac-validate==${options.pin}`, "nac-validate"],
-      label: `nac-validate ${options.pin} with uvx`,
+      command: [uvx, "--from", `nac-validate${releases}`, "nac-validate"],
+      label: `nac-validate ${releases} with uvx`,
+      // The oldest it may be
       version: options.pin,
     };
   }
