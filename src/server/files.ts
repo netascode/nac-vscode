@@ -5,7 +5,8 @@
 // key is a root key of the schema (e.g. `nxos`), if it matches `nac.files`
 // (`*.nac.yaml`) and has no other root key, or if it is one of the data paths of a module call in the
 // project's Terraform files (a `yaml_files` file or in a `yaml_directories`
-// directory).
+// directory), but for templates (`.tftpl`), which the modules read from there
+// as templates.
 
 import { existsSync } from "node:fs";
 import * as path from "node:path";
@@ -32,7 +33,9 @@ export class NacFiles {
   ) {}
 
   isNac(file: string, text: string): boolean {
-    if (this.excluded.some((e) => path.resolve(e) === path.resolve(file))) {
+    // Templates are never data, also in a data directory, where newer module
+    // releases read them
+    if (file.endsWith(".tftpl") || this.excluded.some((e) => path.resolve(e) === path.resolve(file))) {
       return false;
     }
     const relative = this.root ? path.relative(this.root, file).split(path.sep).join("/") : path.basename(file);

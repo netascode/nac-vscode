@@ -55,6 +55,8 @@ class Server:
         self.root_dir: Path | None = None
         # For rendering templates with the utils provider
         self.template_dirs: list[Path] = []
+        # The data directories and files: their .tftpl files are templates too
+        self.data_paths: list[Path] = []
         self.defaults_path: Path | None = None
         # Whether the rules were imported, so they can run
         self.rules_loaded = False
@@ -150,6 +152,7 @@ class Server:
         self.arch = next((k for k in root_keys if k != "defaults"), "")
         self.root_dir = Path(params["rootPath"]) if params.get("rootPath") else None
         self.template_dirs = [Path(p) for p in params.get("templatePaths") or []]
+        self.data_paths = [Path(p) for p in params.get("dataTemplatePaths") or []]
         # The include file templates render into: as given, else of the
         # manifest of a bundle or the module (templates.file.root), like the
         # CLI, else the configuration of a device
@@ -309,6 +312,7 @@ class Server:
             self.defaults_path,
             params.get("path"),
             params.get("openTemplates") or {},
+            self.data_paths,
         )
 
     def exit(self, _params: Any) -> None:

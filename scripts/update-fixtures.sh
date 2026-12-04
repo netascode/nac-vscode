@@ -36,6 +36,9 @@ cp -R "$work/module/nac/schema.yaml" "$work/module/nac/manifest.yaml" "$work/mod
 cp "$work/module/defaults/defaults.yaml" "$out/module/defaults/"
 cp "$work/module/LICENSE" "$out/module/"
 cp -R "$work/example/main.tf" "$work/example/data" "$work/example/templates" "$out/example/"
+# The templates in yaml_directories, as newer module releases read them
+# (templates/ is no longer a template_directories entry)
+perl -0pi -e 's/yaml_directories\s*=\s*\["data\/"\]\n\s*template_directories\s*=\s*\["templates\/"\]/yaml_directories = ["data\/", "templates\/"]/' "$out/example/main.tf"
 
 cat > "$out/README.md" <<EOF
 # NX-OS fixtures
@@ -45,6 +48,6 @@ The end-to-end test (\`test/e2e.ts\`) runs on these files. They are copies, at f
 - \`module/\`: \`nac/schema.yaml\`, \`nac/manifest.yaml\`, \`nac/rules/\`, \`defaults/defaults.yaml\` and \`LICENSE\` (Apache-2.0) of [netascode/terraform-nxos-nac-nxos](https://github.com/netascode/terraform-nxos-nac-nxos/tree/$module_commit) at \`$module_commit\`
 - \`example/\`: \`main.tf\`, \`data/\` and \`templates/\` of [netascode/nac-nxos-vxlan-example](https://github.com/netascode/nac-nxos-vxlan-example/tree/$example_commit) at \`$example_commit\`
 
-Don't edit them. To take newer commits, run \`./scripts/update-fixtures.sh [<module ref> [<example ref>]]\`, then \`npm run e2e\`, and change the test where the new schema or data needs it.
+Don't edit them, except for one change: \`example/main.tf\` reads the templates from \`yaml_directories\` (\`["data/", "templates/"]\`), as newer module releases do, instead of \`template_directories\`. To take newer commits, run \`./scripts/update-fixtures.sh [<module ref> [<example ref>]]\`, then \`npm run e2e\`, and change the test where the new schema or data needs it.
 EOF
 echo "Fixtures: module $module_commit, example $example_commit"

@@ -11,11 +11,12 @@ built-in variables ``GLOBAL``, ``DEVICES`` and ``DEVICE``, and the functions
 of the renderer (``renderDeviceConfigs`` of terraform-provider-utils).
 """
 
+import os
 from pathlib import Path
 from typing import Any
 
 from nac_validate import Validator
-from nac_validate.tftpl import _wrap, check_template
+from nac_validate.tftpl import TEMPLATE_SUFFIX, _wrap, check_template
 
 from .diagnostics import ERROR, WARNING, _at_path, diagnostic, merge_alternatives
 from .workspace import Workspace, normalize
@@ -394,44 +395,41 @@ def render_inputs(
     defaults_path: Path | None,
     file: str | None,
     open_templates: dict[str, str],
+    data_paths: list[Path] | None = None,
 ) -> dict[str, Any]:
     """The arguments of the utils provider's ``render_device_configs`` for a template.
 
     They are built like the NAC modules build them: ``yaml_strings`` the texts
     of the data files in merge order (``fileset()``), ``defaults_yaml`` the
-    module's defaults, and ``file_templates`` the files of the template
-    directories by their path relative to the root. Open editors replace the
-    files on disk. ``devices`` are the devices the template applies to, each
-    to be rendered on its own, as the provider reports one error per call.
-    Without a template (``file``), all devices.
+    module's defaults, and ``file_templates`` the templates by their path
+    relative to the root: every file of the template directories and files
+    (``template_directories``, ``template_files``), and the ``.tftpl`` files
+    of the data directories and files (``data_paths``: ``yaml_directories``,
+    ``yaml_files``), where newer module releases read them. Open
+    editors replace the files on disk. ``devices`` are the devices the
+    template applies to, each to be rendered on its own, as the provider
+    reports one error per call. Without a template (``file``), all devices.
     """
     yaml_strings = (
         [f.text for f in workspace._ordered()] if workspace is not None else []
     )
     templates: dict[str, str] = {}
-    for directory in template_dirs:
-        if root_dir is None:
-            continue
-        # template_directories, and template_files
-        found = (
-            [directory]
-            if directory.is_file()
-            else sorted(p for p in directory.rglob("*") if p.is_file())
-        )
+    if root_dir is not None:
+        found = [
+            *_files(data_paths or [], TEMPLATE_SUFFIX),
+            *_files(template_dirs, None),
+        ]
         for path in found:
             try:
                 text = path.read_text(encoding="utf-8")
             except (OSError, UnicodeDecodeError):
                 continue
-            templates[path.relative_to(root_dir).as_posix()] = text
-    if root_dir is not None:
+            templates[_template_key(path, root_dir)] = text
         for open_path, text in open_templates.items():
-            try:
-                templates[
-                    Path(open_path).resolve().relative_to(root_dir.resolve()).as_posix()
-                ] = text
-            except ValueError:
-                continue
+            key = _template_key(Path(open_path), root_dir)
+            # Outside the root, only templates the module call names
+            if not key.startswith("../") or key in templates:
+                templates[key] = text
     defaults = ""
     if defaults_path is not None and defaults_path.is_file():
         defaults = defaults_path.read_text(encoding="utf-8")
@@ -455,6 +453,30 @@ def render_inputs(
         "templateFiles": files,
         "devices": devices,
     }
+
+
+def _files(paths: list[Path], suffix: str | None) -> list[Path]:
+    """The files of files and directories (recursively), with a suffix if given."""
+    found: list[Path] = []
+    for path in paths:
+        if path.is_file():
+            candidates = [path]
+        elif path.is_dir():
+            candidates = sorted(p for p in path.rglob("*") if p.is_file())
+        else:
+            continue
+        found.extend(p for p in candidates if suffix is None or p.name.endswith(suffix))
+    return found
+
+
+def _template_key(path: Path, root_dir: Path) -> str:
+    """The key of a template in ``file_templates``: its path relative to the
+    root, with ``/``, as ``fileset()`` and ``file`` of a template give it."""
+    try:
+        return path.absolute().relative_to(root_dir.absolute()).as_posix()
+    except ValueError:
+        # E.g. a symbolic link to the root, or a template outside it
+        return Path(os.path.relpath(path.resolve(), root_dir.resolve())).as_posix()
 
 
 def _template_files(section: dict[str, Any]) -> dict[str, str]:

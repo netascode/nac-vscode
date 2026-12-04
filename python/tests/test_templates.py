@@ -209,6 +209,59 @@ def test_render_inputs(server: Server, tmp_path: Path) -> None:
     assert inputs["templateFiles"] == {"base": "templates/base.yaml.tftpl"}
 
 
+def test_render_inputs_of_templates_in_data_paths(
+    server: Server, tmp_path: Path
+) -> None:
+    # Newer modules read templates from yaml_directories and yaml_files:
+    # their .tftpl files are templates, the YAML files data
+    template = tmp_path / "templates" / "base.yaml.tftpl"
+    template.write_text("hostname: ${leaf_id}\n")
+    (tmp_path / "templates" / "sub").mkdir()
+    (tmp_path / "templates" / "sub" / "deep.yaml.tftpl").write_text("mode: b\n")
+    (tmp_path / "templates" / "data.nac.yaml").write_text("nxos: {}\n")
+    (tmp_path / "extra").mkdir()
+    (tmp_path / "extra" / "ntp.yaml.tftpl").write_text("ntp: x\n")
+    (tmp_path / "extra" / "other.yaml.tftpl").write_text("not listed\n")
+    server.template_dirs = []
+    server.data_paths = [
+        tmp_path / "data.nac.yaml",
+        tmp_path / "templates",
+        tmp_path / "extra" / "ntp.yaml.tftpl",
+        tmp_path / "gone",
+    ]
+    inputs = server.render_inputs(
+        {"path": str(template), "openTemplates": {str(template): "hostname: open\n"}}
+    )
+    assert inputs["templates"] == ["base"]
+    assert inputs["devices"] == ["leaf1"]
+    assert inputs["fileTemplates"] == {
+        "templates/base.yaml.tftpl": "hostname: open\n",
+        "templates/sub/deep.yaml.tftpl": "mode: b\n",
+        "extra/ntp.yaml.tftpl": "ntp: x\n",
+    }
+
+
+def test_template_keys(tmp_path: Path) -> None:
+    from nac_vscode.templates import _template_key
+
+    root = tmp_path / "project"
+    (root / "templates").mkdir(parents=True)
+    template = root / "templates" / "a.yaml.tftpl"
+    template.write_text("")
+    assert _template_key(template, root) == "templates/a.yaml.tftpl"
+    # Through a symbolic link to the root
+    link = tmp_path / "link"
+    link.symlink_to(root)
+    assert _template_key(link / "templates" / "a.yaml.tftpl", root) == (
+        "templates/a.yaml.tftpl"
+    )
+    # Outside the root, like ../shared/a.yaml.tftpl in yaml_files
+    (tmp_path / "shared").mkdir()
+    outside = tmp_path / "shared" / "a.yaml.tftpl"
+    outside.write_text("")
+    assert _template_key(outside, root) == "../shared/a.yaml.tftpl"
+
+
 def test_devices_a_template_applies_to(server: Server, tmp_path: Path) -> None:
     from nac_vscode.templates import _devices_using
 

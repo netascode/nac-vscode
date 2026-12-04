@@ -108,6 +108,9 @@ function schemaArgs(options: CliOptions, version: string | undefined, exists: (f
  * `yaml_files`, `template_directories`, `template_files`) that exist, as
  * absolute paths, so the output names files VS Code can open; else the NAC
  * files the language server holds; else the project's directory.
+ * nac-validate checks the `.tftpl` files of all of them as templates, so
+ * templates in `yaml_directories` (newer module releases) are checked like those in
+ * `template_directories`.
  */
 function dataArgs(options: CliOptions, exists: (file: string) => boolean): string[] {
   const { root } = options;

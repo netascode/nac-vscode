@@ -44,6 +44,25 @@ test("the latest compatible nac-validate with uvx, with the module's data and te
   assert.equal(command.label, "nac-validate >=2.2.0,<3 with uvx");
 });
 
+test("templates in yaml_directories and yaml_files go to nac-validate as data paths", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "nac-cli-"));
+  writeFileSync(
+    path.join(root, "main.tf"),
+    'module "nxos" {\n  source = "netascode/nac-nxos/nxos"\n  yaml_directories = ["data/", "templates/"]\n  yaml_files = ["extra/ntp.yaml.tftpl"]\n}\n',
+  );
+  for (const dir of ["data", "templates", "extra"]) {
+    mkdirSync(path.join(root, dir));
+  }
+  writeFileSync(path.join(root, "extra", "ntp.yaml.tftpl"), "ntp: ${x}\n");
+  const command = cliCommand({ root, pin: "2.2.0", which: on("uvx") });
+  assert.ok(!("error" in command));
+  assert.deepEqual(command.args.slice(-3), [
+    path.join(root, "data"),
+    path.join(root, "templates"),
+    path.join(root, "extra", "ntp.yaml.tftpl"),
+  ]);
+});
+
 test("which nac-validate runs", () => {
   const root = project();
   const env = path.join(path.sep, "proj", ".venv", "bin");

@@ -217,6 +217,10 @@ test("NAC files", () => {
   // Hidden directories hold no data, except in the data directories
   assert.ok(!files.isNac(path.join(root, ".terraform", "modules", "nxos", "a.yaml"), "nxos:\n"));
   assert.ok(files.isNac(path.join(root, "data", ".old", "a.yaml"), "foo: 1"));
+  // Templates in a data directory or file are templates, not data
+  assert.ok(!files.isNac(path.join(root, "data", "ospf.yaml.tftpl"), "nxos:\n"));
+  const withTemplate = new NacFiles(root, ["nxos"], undefined, ["extra/ntp.yaml.tftpl"]);
+  assert.ok(!withTemplate.isNac(path.join(root, "extra", "ntp.yaml.tftpl"), "hostname: ${x}\n"));
   const excluded = new NacFiles(root, ["nxos"], undefined, [], [path.join(root, "schema.yaml")]);
   assert.ok(!excluded.isNac(path.join(root, "schema.yaml"), "nxos: include('nxos')\n"));
   // A yamale schema with the schema's root key, e.g. a project's own copy,

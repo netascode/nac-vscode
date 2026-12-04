@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Templates (`.tftpl`) in `yaml_directories` and `yaml_files`, where newer module releases read them, are rendered and previewed like those in `template_directories` and `template_files`, and are never read as data
+- The `nac-module-templates` snippet puts the templates of an NX-OS module call in `yaml_directories`; `nac-module-template-directories` inserts a module call with `template_directories`
+
 ## 0.1.0
 
 Initial release.

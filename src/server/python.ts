@@ -54,8 +54,10 @@ export interface InitializeOptions {
   filterByRootKey?: boolean;
   /** The include file templates render into, from the module's manifest. */
   templateRoot?: string;
-  /** The template directories of the module call, for rendering. */
+  /** The template directories and files of the module calls, for rendering: all their files are templates. */
   templatePaths?: string[];
+  /** The data directories and files of the module calls, for rendering: their `.tftpl` files are templates. */
+  dataTemplatePaths?: string[];
   /** A schema to use if nac-validate finds none, e.g. of a module not installed yet. */
   fallbackSchemaPath?: string;
   fallbackRulesPaths?: string[];

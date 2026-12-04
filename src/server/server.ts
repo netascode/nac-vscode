@@ -319,11 +319,15 @@ async function start(rootPath: string | undefined): Promise<boolean> {
           modelPaths,
           filterByRootKey: directories.length === 0,
           templateRoot: pin?.templateRoot,
+          // The templates: every file of template_directories and
+          // template_files, and the .tftpl files of yaml_directories and
+          // yaml_files, where newer module releases read them
           templatePaths: rootPath
             ? moduleCalls(rootPath).flatMap((c) =>
                 [...c.templateDirectories, ...c.templateFiles].map((d) => path.join(rootPath, d)),
               )
             : [],
+          dataTemplatePaths: rootPath ? directories.map((d) => path.join(rootPath, d)) : [],
           fallbackSchemaPath: backup?.schema,
           fallbackRulesPaths: backup?.rules,
           fallbackLabel: backup?.label,

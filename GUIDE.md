@@ -24,7 +24,7 @@ The extension merges the same files Terraform reads:
 1. The files in the module call's `yaml_directories`.
 2. Then the files in its `yaml_files`.
 
-Files are merged in the same order as Terraform does. Paths that don't exist are skipped and listed in the status bar tooltip. If the module call names no data that exists, or there is no module call, the extension uses every NAC file in the project's directory, except those in hidden directories such as `.terraform`.
+Files are merged in the same order as Terraform does. Templates (`.tftpl`) in these paths are never data: they are templates, see [Where templates are](#where-templates-are). Paths that don't exist are skipped and listed in the status bar tooltip. If the module call names no data that exists, or there is no module call, the extension uses every NAC file in the project's directory, except those in hidden directories such as `.terraform`.
 
 A YAML file counts as a NAC file if any of these holds:
 - its root key is one of the schema's root keys (for example `nxos:`);
@@ -122,6 +122,26 @@ The buttons on a project restart its server and open its output. The view only s
 
 ## Templates
 
+### Where templates are
+
+A file template (`type: file` in `templates`) names its file with `file`, relative to the project's directory, such as `templates/underlay_ospf.yaml.tftpl`. Where the module finds these files depends on its release:
+- **Newer releases:** templates go in `yaml_directories` or `yaml_files`, next to the data, and their names must end in `.tftpl`. In a directory, the `.tftpl` files are templates and the `.yaml` and `.yml` files are data:
+
+  ```hcl
+  yaml_directories = ["data/", "templates/"]
+  ```
+
+- **Earlier releases:** templates go in `template_directories` or `template_files`, where every file is a template:
+
+  ```hcl
+  yaml_directories     = ["data/"]
+  template_directories = ["templates/"]
+  ```
+
+The extension reads templates from both, so a project works whichever its module release uses. The editor treats files ending in `.yaml.tftpl` or `.yml.tftpl` as templates.
+
+### Checks
+
 The extension checks a template before rendering it:
 - **Directives** are turned into blank lines, so positions don't move.
 - **Interpolations** are turned into a placeholder that any field accepting a template variable takes.
@@ -159,7 +179,7 @@ The provider is kept in the extension's storage, one copy per version.
 The checks as you type use the extension's own nac-validate server. To check a project exactly as CI does, run the task **nac-validate: validate \<project\>** (**Terminal › Run Task**, or **NAC: Validate with nac-validate**, also a button on each project in the Projects view). It runs the nac-validate command line in a terminal:
 - **Version:** the latest release compatible with the one the module was tested with, with `uvx`, as the `nac` CLI runs it. Without uv, or if the manifest names no version: `nac-validate` of the active Python environment (trusted workspaces only), then on `PATH`, then the latest with `uvx`.
 - **Schema and rules:** found like the extension finds them (`--artifacts`). With `nac.schemaPath`, that schema and `nac.rulesPaths`; before `terraform init`, the module's schema, and its rules if the module is local. The rules always run, whatever `nac.rules.enabled` says.
-- **Data:** the `yaml_directories`, `yaml_files`, `template_directories` and `template_files` of the module calls.
+- **Data:** the `yaml_directories`, `yaml_files`, `template_directories` and `template_files` of the module calls. nac-validate checks the `.tftpl` files among them as templates, also those in `yaml_directories`.
 
 Errors and warnings that name a file go to the Problems panel, with the source "nac-validate CLI": schema errors at the top of their file, template findings at their line. Rule violations name a place in the data, not a file, so they're only in the terminal. To change the command, configure the task in `tasks.json` (`"type": "nac"`, `"project": "<project>"`).
 
@@ -168,7 +188,8 @@ Errors and warnings that name a file go to the Problems panel, with the source "
 | Prefix | In | Inserts |
 |---|---|---|
 | `nac-module` | `.tf`, `.tofu` | A NAC module call with a data directory; pick the module from the list |
-| `nac-module-templates` | `.tf`, `.tofu` | A module call with data and template directories (NX-OS, IOS XE) |
+| `nac-module-templates` | `.tf`, `.tofu` | An NX-OS module call with data and templates in `yaml_directories` |
+| `nac-module-template-directories` | `.tf`, `.tofu` | A module call with `template_directories` |
 | `for` | templates | `%{ for item in items }` … `%{ endfor }` |
 | `for-devices` | templates | A loop over the devices of a device group, from `GLOBAL.devices` |
 | `if`, `if-else` | templates | `%{ if condition }` … `%{ endif }`, with an `%{ else }` branch |

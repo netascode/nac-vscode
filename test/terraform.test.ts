@@ -52,6 +52,20 @@ module "other" {
   ]);
 });
 
+test("module calls with templates in yaml_directories and yaml_files", () => {
+  const [call] = parseModuleCalls(`
+module "nxos" {
+  source           = "netascode/nac-nxos/nxos"
+  yaml_directories = ["data/", "templates/"]
+  yaml_files       = ["./extra/ntp.yaml.tftpl"]
+}
+`);
+  assert.deepEqual(call.yamlDirectories, ["data", "templates"]);
+  assert.deepEqual(call.yamlFiles, ["extra/ntp.yaml.tftpl"]);
+  assert.deepEqual([call.templateDirectories, call.templateFiles], [[], []]);
+  assert.ok(call.nacInputs);
+});
+
 test("module calls of .tf and .tofu files", () => {
   const root = mkdtempSync(path.join(tmpdir(), "nac-tf-"));
   writeFileSync(path.join(root, "main.tofu"), 'module "a" {\n  source = "netascode/nac-iosxe/iosxe"\n}\n');

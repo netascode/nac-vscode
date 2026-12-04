@@ -16,10 +16,24 @@
   "NAC module call with templates": {
     "scope": "terraform,opentofu",
     "prefix": "nac-module-templates",
-    "description": "A Network as Code module call with device templates (NX-OS, IOS XE), with its data and template directories",
+    "description": "An NX-OS module call with device templates, read with the data from yaml_directories (templates end in .tftpl). With template_directories: nac-module-template-directories",
+    "body": [
+      "module \"${1:nxos}\" {",
+      "  source  = \"netascode/nac-nxos/nxos\"",
+      "  version = \"${2:x.y.z}\"",
+      "",
+      "  yaml_directories = [\"${3:data}/\", \"${4:templates}/\"]",
+      "}",
+      "$0"
+    ]
+  },
+  "NAC module call with template directories": {
+    "scope": "terraform,opentofu",
+    "prefix": "nac-module-template-directories",
+    "description": "A Network as Code module call with device templates in template_directories, with its data and template directories",
     "body": [
       "module \"${1:nac}\" {",
-      "  source  = \"netascode/${2|nac-nxos/nxos,nac-iosxe/iosxe|}\"",
+      "  source  = \"netascode/${2|nac-iosxe/iosxe,nac-nxos/nxos|}\"",
       "  version = \"${3:x.y.z}\"",
       "",
       "  yaml_directories     = [\"${4:data}/\"]",

@@ -14,9 +14,14 @@ export interface ModuleCall {
   source: string;
   /** The version constraint, e.g. `0.4.1` or `~> 0.4`. */
   version?: string;
+  /**
+   * Data directories (`yaml_directories`), relative to the root. Newer
+   * module releases read templates (`.tftpl`) from them as well.
+   */
   yamlDirectories: string[];
-  /** Data files named one by one (`yaml_files`), relative to the root. */
+  /** Data files named one by one (`yaml_files`), relative to the root; `.tftpl` files are templates. */
   yamlFiles: string[];
+  /** Template directories (`template_directories`) of module releases that have them. */
   templateDirectories: string[];
   /** Templates named one by one (`template_files`), relative to the root. */
   templateFiles: string[];
