@@ -73,7 +73,14 @@ import {
   type References,
 } from "./python";
 import type { DownloadedModule, ModuleWithoutSchema } from "./registry";
-import { type RenderedDevice, type RenderInputs, renderDevice, renderDiagnostic, renderForTemplate } from "./render";
+import {
+  failureDiagnostic,
+  type RenderedDevice,
+  type RenderInputs,
+  renderDevice,
+  renderDiagnostic,
+  renderForTemplate,
+} from "./render";
 import { extensionRoot } from "./root";
 import { callAt, expressionAt, maskTemplate, memberAt } from "./template";
 import { isLocalSource, moduleCalls } from "./terraform";
@@ -537,7 +544,8 @@ function provider(): Promise<Provider | undefined> {
 /**
  * The errors of a template found by rendering it for the devices it applies
  * to: of its expressions, and of what it rendered to (checked by Python
- * against the schema, together with the check before rendering). Undefined
+ * against the schema, together with the check before rendering), and a
+ * warning for devices it isn't rendered for for another reason. Undefined
  * if it can't be rendered.
  */
 async function renderTemplate(
@@ -556,7 +564,7 @@ async function renderTemplate(
     return undefined;
   }
   try {
-    const { errors, rendered } = await renderForTemplate(utils, inputs, 20, document.getText());
+    const { errors, rendered, failures } = await renderForTemplate(utils, inputs, 20, document.getText());
     const total = Math.min(inputs.devices.length, 20);
     // The rendered configurations checked, with the check before rendering
     const checked = rendered.length
@@ -568,7 +576,14 @@ async function renderTemplate(
           })
         ).diagnostics
       : undefined;
-    return { errors: errors.map((e) => renderDiagnostic(e, total)), checked };
+    const firstLine = document.getText().split("\n", 1)[0].trimEnd().length;
+    return {
+      errors: [
+        ...errors.map((e) => renderDiagnostic(e, total)),
+        ...failures.map((f) => failureDiagnostic(f, total, firstLine)),
+      ],
+      checked,
+    };
   } catch (error) {
     connection.console.error(`Rendering ${document.uri} failed: ${(error as Error).message}`);
     return undefined;

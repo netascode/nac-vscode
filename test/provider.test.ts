@@ -11,11 +11,19 @@ import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 import { ExtData, encode } from "@msgpack/msgpack";
+import { DiagnosticSeverity } from "vscode-languageserver";
 
 import { decodeResult, dynamic, fromCty, json, typeOf, UnknownValueError } from "../src/server/provider/cty";
 import { findProvider, lockedVersions, platform } from "../src/server/provider/locate";
 import { FunctionError, Provider } from "../src/server/provider/plugin";
-import { parseError, renderDevice, renderDiagnostic, renderErrors, renderForTemplate } from "../src/server/render";
+import {
+  failureDiagnostic,
+  parseError,
+  renderDevice,
+  renderDiagnostic,
+  renderErrors,
+  renderForTemplate,
+} from "../src/server/render";
 
 test("arguments as JSON with their types", () => {
   assert.equal(json(["a"]).json?.toString(), '["a"]');
@@ -156,10 +164,50 @@ test("a template fails for a device: the others are rendered without it", async 
   const errors = (await renderForTemplate(own.provider, inputs)).errors;
   assert.equal(errors.length, 1);
   assert.match(errors[0].message, /no variable named "x"/);
-  // A template whose file isn't known: nothing to leave out
+  // A template whose file isn't known: nothing to leave out, so the device isn't rendered
   const unknown = fake(["acme"]);
-  assert.deepEqual(await renderForTemplate(unknown.provider, inputs), { errors: [], rendered: [] });
+  const failed = await renderForTemplate(unknown.provider, inputs);
+  assert.deepEqual(failed.errors, []);
+  assert.deepEqual(failed.rendered, []);
+  assert.deepEqual(
+    failed.failures.map((f) => f.devices),
+    [["LEAF1"]],
+  );
+  assert.match(failed.failures[0].message, /^rendering file template "acme"/);
   assert.equal(unknown.calls.length, 1);
+});
+
+test("a device not rendered for another reason: one warning for all devices", async () => {
+  const provider = {
+    call: async (_name: string, args: unknown[]) => {
+      const [device] = JSON.parse(String((args[4] as { json: Buffer }).json)) as string[];
+      throw new FunctionError(
+        `Error rendering device configs: device ${device}: group "FABRIC" file templates: file template "base" (path "templates/base.yaml.tftpl") not found in file_templates parameter`,
+      );
+    },
+  } as unknown as Provider;
+  const inputs = {
+    yamlStrings: [],
+    defaultsYaml: "",
+    fileTemplates: {},
+    templates: ["ospf"],
+    templateFiles: { base: "templates/base.yaml.tftpl" },
+    devices: ["LEAF1", "LEAF2"],
+  };
+  const { errors, rendered, failures } = await renderForTemplate(provider, inputs);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(rendered, []);
+  assert.deepEqual(failures, [
+    {
+      message:
+        'group "FABRIC" file templates: file template "base" (path "templates/base.yaml.tftpl") not found in file_templates parameter',
+      devices: ["LEAF1", "LEAF2"],
+    },
+  ]);
+  const diagnostic = failureDiagnostic(failures[0], 2, 12);
+  assert.equal(diagnostic.severity, DiagnosticSeverity.Warning);
+  assert.deepEqual(diagnostic.range, { start: { line: 0, character: 0 }, end: { line: 0, character: 12 } });
+  assert.match(String(diagnostic.message), /^Not rendered for all 2 devices, so .*: group "FABRIC"/);
 });
 
 test("the provider terraform init or tofu init installed", () => {

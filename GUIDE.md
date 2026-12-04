@@ -160,6 +160,7 @@ If `terraform init` or `tofu init` has installed the utils provider (`.terraform
 - **Errors in expressions** show at their line and column.
 - **Values out of range:** an interpolation whose rendered value breaks the schema is an error at its key, naming the devices.
 - **Fewer warnings:** the warning that an interpolation can't be checked goes away.
+- **Devices that don't render:** if the provider can't render a device for a reason outside the template, such as an error in the data or a template file it isn't given, a warning on the template's first line names the devices and gives the provider's error. Its interpolations stay unchecked for those devices.
 
 This needs no setting. The provider is a program from the workspace, so it only runs in a trusted workspace.
 

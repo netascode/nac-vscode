@@ -37,6 +37,15 @@ export interface RenderError {
   devices: string[];
 }
 
+/** Why a device isn't rendered, if not for an error of the template: of the data, or of another template. */
+export interface RenderFailure {
+  message: string;
+  devices: string[];
+}
+
+// "Error rendering device configs: device LEAF1: ", the same for each device
+const DEVICE_PREFIX = /^Error rendering device configs: device .+?: /;
+
 // "... rendering file template "underlay_ospf": evaluating template: template:20,7-11: Call to unknown function; ..."
 const TEMPLATE_ERROR =
   /rendering file template "([^"]+)": (?:parsing|evaluating) template: template:(\d+),(\d+)(?:-(\d+)(?:,(\d+))?)?: ([\s\S]*)$/;
@@ -136,17 +145,20 @@ export interface RenderedConfiguration {
 }
 
 /**
- * Render each device a template applies to: the errors of the template, and
- * the rendered configurations of the devices without errors.
+ * Render each device a template applies to: the errors of the template, the
+ * rendered configurations of the devices without errors, and why the others
+ * aren't rendered if not for an error of the template (`failures`), e.g. an
+ * error of the data, or a template file the provider isn't given.
  */
 export async function renderForTemplate(
   provider: Provider,
   inputs: RenderInputs,
   maxDevices = 20,
   templateText?: string,
-): Promise<{ errors: RenderError[]; rendered: RenderedConfiguration[] }> {
+): Promise<{ errors: RenderError[]; rendered: RenderedConfiguration[]; failures: RenderFailure[] }> {
   const errors = new Map<string, RenderError>();
   const rendered: RenderedConfiguration[] = [];
+  const failures = new Map<string, RenderFailure>();
   for (const device of inputs.devices.slice(0, maxDevices)) {
     // A call stops at the first error. An error of another template the
     // device uses is shown in that template; for this one, the device is
@@ -186,13 +198,20 @@ export async function renderForTemplate(
         // An error of the data, or of a template whose file isn't known
         const other = parsed && inputs.templateFiles?.[parsed.template];
         if (!other || templates[other] === undefined || templates[other] === EMPTY_TEMPLATE) {
+          const message = error.message.trim().replace(DEVICE_PREFIX, "");
+          const known = failures.get(message);
+          if (known) {
+            known.devices.push(device);
+          } else {
+            failures.set(message, { message, devices: [device] });
+          }
           break;
         }
         templates = { ...templates, [other]: EMPTY_TEMPLATE };
       }
     }
   }
-  return { errors: [...errors.values()], rendered };
+  return { errors: [...errors.values()], rendered, failures: [...failures.values()] };
 }
 
 /** The entry of a device in `<arch>.devices` of the resolved model, with its architecture. */
@@ -209,13 +228,16 @@ function deviceEntry(result: unknown, device: string): ({ configuration?: unknow
   return undefined;
 }
 
+function deviceList(devices: string[], total: number): string {
+  return devices.length === total && total > 1
+    ? `all ${total} devices`
+    : devices.length > 3
+      ? `${devices.slice(0, 3).join(", ")} and ${devices.length - 3} more`
+      : devices.join(", ");
+}
+
 export function renderDiagnostic(error: RenderError, total: number): Diagnostic {
-  const devices =
-    error.devices.length === total && total > 1
-      ? `all ${total} devices`
-      : error.devices.length > 3
-        ? `${error.devices.slice(0, 3).join(", ")} and ${error.devices.length - 3} more`
-        : error.devices.join(", ");
+  const devices = deviceList(error.devices, total);
   return {
     range: {
       start: { line: error.line, character: error.column },
@@ -228,6 +250,21 @@ export function renderDiagnostic(error: RenderError, total: number): Diagnostic 
     code: "render",
     source: "terraform-provider-utils",
     message: `${error.message} (rendering for ${devices})`,
+  };
+}
+
+/**
+ * A warning at the first line of a template (of `firstLineLength`) that it
+ * isn't rendered for some devices, not for an error of its own: so what its
+ * interpolations render to isn't checked for them.
+ */
+export function failureDiagnostic(failure: RenderFailure, total: number, firstLineLength: number): Diagnostic {
+  return {
+    range: { start: { line: 0, character: 0 }, end: { line: 0, character: Math.max(firstLineLength, 1) } },
+    severity: DiagnosticSeverity.Warning,
+    code: "render",
+    source: "terraform-provider-utils",
+    message: `Not rendered for ${deviceList(failure.devices, total)}, so what its interpolations render to is not checked: ${failure.message}`,
   };
 }
 

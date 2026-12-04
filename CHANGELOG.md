@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Templates (`.tftpl`) in `yaml_directories` and `yaml_files`, where newer module releases read them, are rendered and previewed like those in `template_directories` and `template_files`, and are never read as data
+- A template that can't be rendered for a device for a reason outside it (an error of the data, or a template file the provider isn't given) has a warning on its first line with the provider's error, rather than unexplained warnings that its interpolations are not checked
 - The `nac-module-templates` snippet puts the templates of an NX-OS module call in `yaml_directories`; `nac-module-template-directories` inserts a module call with `template_directories`
 
 ## 0.1.0
