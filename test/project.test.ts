@@ -7,7 +7,14 @@ import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 
-import { initCommand, initPending, initRunning, projectState, projectWatches } from "../src/server/project";
+import {
+  changedModules,
+  initCommand,
+  initPending,
+  initRunning,
+  projectState,
+  projectWatches,
+} from "../src/server/project";
 import { platform } from "../src/server/provider/locate";
 
 const MAIN = 'module "nxos" {\n  source = "netascode/nac-nxos/nxos"\n  yaml_directories = ["data/"]\n}\n';
@@ -129,4 +136,28 @@ test("terraform init, or tofu init for OpenTofu projects", () => {
     initCommand(root, () => undefined),
     "terraform init",
   );
+});
+
+test("module calls that changed since terraform init", () => {
+  const root = project();
+  // Before init: nothing to compare
+  assert.deepEqual(changedModules(root, {}), []);
+  const write = (modules: { Key: string; Source: string; Dir: string }[]) => {
+    mkdirSync(path.join(root, ".terraform", "modules"), { recursive: true });
+    writeFileSync(
+      path.join(root, ".terraform", "modules", "modules.json"),
+      JSON.stringify({ Modules: [{ Key: "", Source: "", Dir: "." }, ...modules] }),
+    );
+  };
+  write([{ Key: "nxos", Source: "registry.terraform.io/netascode/nac-nxos/nxos", Dir: ".terraform/modules/nxos" }]);
+  assert.deepEqual(changedModules(root, {}), []);
+  // Now from a local path: the module installed from the registry is still used
+  writeFileSync(path.join(root, "main.tf"), 'module "nxos" {\n  source = "../terraform-nxos-nac-nxos/"\n}\n');
+  const [message] = changedModules(root, {});
+  assert.match(message, /^The source of the module nxos changed since terraform init \(installed from registry/);
+  write([{ Key: "nxos", Source: "../terraform-nxos-nac-nxos", Dir: "../terraform-nxos-nac-nxos" }]);
+  assert.deepEqual(changedModules(root, {}), []);
+  // A new module call
+  writeFileSync(path.join(root, "main.tf"), 'module "iosxe" {\n  source = "../iosxe"\n}\n');
+  assert.deepEqual(changedModules(root, {}), ["The module iosxe is not installed: run terraform init (or tofu init)"]);
 });

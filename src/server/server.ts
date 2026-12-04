@@ -61,6 +61,7 @@ import {
   readManifest,
 } from "./launch";
 import { documentSymbols, matchesQuery, type NamedItem, namedItems } from "./outline";
+import { changedModules } from "./project";
 import { NOT_INSTALLED, nacModuleCalls, noSchemaMessage } from "./projects";
 import { findProvider } from "./provider/locate";
 import { Provider } from "./provider/plugin";
@@ -372,6 +373,9 @@ async function start(rootPath: string | undefined): Promise<boolean> {
         problem: "other",
       });
     });
+    if (rootPath) {
+      notes.push(...changedModules(rootPath));
+    }
     if (backup && options.downloadedModule && result.schema.origin === backup.label) {
       notes.push("The module is not installed: run terraform init (or tofu init) for its rules");
     }

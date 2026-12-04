@@ -10,9 +10,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import * as path from "node:path";
 
 import { dataPaths } from "./files";
-import { terraformDataDir } from "./launch";
+import { installedModules, terraformDataDir } from "./launch";
 import { findProvider, lockedProvider } from "./provider/locate";
-import { moduleCalls, providerConstraints } from "./terraform";
+import { isLocalSource, moduleCalls, providerConstraints } from "./terraform";
 
 /**
  * The state of the project the server depends on, as a string to compare:
@@ -112,4 +112,36 @@ export function initCommand(root: string, which: (name: string) => string | unde
   const tofu = names.some((n) => n.endsWith(".tofu")) || lock.includes("registry.opentofu.org/");
   const [preferred, other] = tofu ? ["tofu", "terraform"] : ["terraform", "tofu"];
   return `${!which(preferred) && which(other) ? other : preferred} init`;
+}
+
+/**
+ * The module calls whose module terraform init (or tofu init) hasn't
+ * installed as they are now, as messages: not installed at all, or installed
+ * from another source where either is a local path (Terraform records a
+ * local path as written, other sources normalized). Until init runs again,
+ * the schema and rules are those of the module installed before, and
+ * terraform plan fails. None if init hasn't run.
+ */
+export function changedModules(root: string, env: NodeJS.ProcessEnv = process.env): string[] {
+  const installed = installedModules(root, env);
+  if (!installed.length) {
+    return [];
+  }
+  const messages: string[] = [];
+  for (const call of moduleCalls(root)) {
+    const entry = installed.find((m) => m.Key === call.name);
+    if (!entry) {
+      messages.push(`The module ${call.name} is not installed: run terraform init (or tofu init)`);
+      continue;
+    }
+    const source = entry.Source ?? "";
+    const local = isLocalSource(call.source) || isLocalSource(source);
+    const same = (a: string) => path.posix.normalize(a.replace(/\\/g, "/")).replace(/\/$/, "");
+    if (local && same(source) !== same(call.source)) {
+      messages.push(
+        `The source of the module ${call.name} changed since terraform init (installed from ${source || "unknown"}, now ${call.source}): run terraform init (or tofu init); until then the schema and rules are those of the module installed before`,
+      );
+    }
+  }
+  return messages;
 }

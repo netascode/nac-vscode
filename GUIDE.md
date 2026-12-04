@@ -40,7 +40,7 @@ For files you have open, the extension uses the text in the editor, saved or not
 The schema is found the same way nac-validate finds it, in this order:
 1. `.schema.yaml` in the project.
 2. Bundles in `nac/bundles/`.
-3. The module that `terraform init` or `tofu init` installed.
+3. The module that `terraform init` or `tofu init` installed. For a local `source`, init doesn't copy the module: `.terraform/modules/modules.json` points to its folder, and the schema and rules are read from there.
 
 To set the schema and rules yourself, use `nac.schemaPath` and `nac.rulesPaths`.
 
@@ -72,7 +72,7 @@ There's no need to restart anything after `terraform init` or `tofu init`. When 
 - the latest nac-validate release compatible with the version the module was tested with;
 - the installed utils provider, for rendering templates.
 
-It also restarts when you save a `.tf` or `.tofu` file with a change that matters, such as another module version or other `yaml_directories` or `yaml_files`. This also works with `TF_DATA_DIR`, and when `.terraform` is excluded in `files.watcherExclude`.
+It also restarts when you save a `.tf` or `.tofu` file with a change that matters, such as another module version or other `yaml_directories` or `yaml_files`. If a module call's `source` changes to or from a local path, the module installed before stays in use until init runs again, as it does for `terraform plan`. The status bar then shows a warning that names the module. This also works with `TF_DATA_DIR`, and when `.terraform` is excluded in `files.watcherExclude`.
 
 ## Effective values
 
@@ -162,7 +162,7 @@ If `terraform init` or `tofu init` has installed the utils provider (`.terraform
 - **Fewer warnings:** the warning that an interpolation can't be checked goes away.
 - **Devices that don't render:** if the provider can't render a device for a reason outside the template, such as an error in the data or a template file it isn't given, a warning on the template's first line names the devices and gives the provider's error. Its interpolations stay unchecked for those devices.
 
-This needs no setting. The provider is a program from the workspace, so it only runs in a trusted workspace.
+This needs no setting. The provider is a program from the workspace, so it only runs in a trusted workspace. If you build the provider yourself and Terraform uses it through `dev_overrides`, init doesn't install it: set `nac.render.providerPath` to the binary, so the extension renders with it too.
 
 Before `terraform init`, the provider can be downloaded instead: turn on `nac.render.download`. The extension then downloads, from the Terraform Registry, the version the lock file pins, or else the highest that the `required_providers` of the module and the project allow. It checks the download like Terraform does:
 1. The SHA-256 of the zip must match the registry's.
