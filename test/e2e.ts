@@ -632,6 +632,23 @@ async function main(): Promise<void> {
   await client.change(ospf, memberText);
   const members = (await client.completion(ospf, memberLine, memberChar)).map((k) => k.label);
   assert.ok(members.includes("devices") && members.includes("device_groups"), members.join());
+  // ITEMS: the templates, an item's keys; names of set directives
+  const [itemsText, itemsLine, itemsChar] = withLine(ospfText, "  ospf: true", "  hostname: ${ITEMS.");
+  await client.change(ospf, itemsText);
+  const itemTemplates = (await client.completion(ospf, itemsLine, itemsChar)).map((k) => k.label);
+  assert.ok(itemTemplates.length > 0 && !itemTemplates.includes("devices"), itemTemplates.join());
+  const [itemsMemberText, itemsMemberLine, itemsMemberChar] = withLine(
+    ospfText,
+    "  ospf: true",
+    `  hostname: \${ITEMS.${itemTemplates[0]}[0].`,
+  );
+  await client.change(ospf, itemsMemberText);
+  const itemsKeys = (await client.completion(ospf, itemsMemberLine, itemsMemberChar)).map((k) => k.label);
+  assert.deepEqual(itemsKeys, ["instance", "name", "index", "variables", "devices"]);
+  const [setText, setLine, setChar] = withLine(`%{ set spines = 2 }\n${ospfText}`, "  ospf: true", "  hostname: ${sp");
+  await client.change(ospf, setText);
+  const setNamed = (await client.completion(ospf, setLine, setChar)).map((k) => k.label);
+  assert.equal(setNamed[0], "spines");
   await client.change(ospf, ospfText);
   const tryLine = ospfText.split("\n").findIndex((l) => l.includes("try(underlay_bfd"));
   const tryHover = await client.hover(ospf, tryLine, ospfText.split("\n")[tryLine].indexOf("try") + 1);

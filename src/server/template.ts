@@ -129,6 +129,43 @@ function inFlow(text: string, start: number, end: number): boolean {
   return before.length > 0 && "[{,".includes(before[before.length - 1]) && after.length > 0 && ",]}".includes(after[0]);
 }
 
+/**
+ * The names bound by the `set` directives of a template at an offset, e.g.
+ * `leafs` of `%{ set leafs = [...] }`: of the directives before it, until the
+ * end of their enclosing `if` or `else` branch or `for` body, as the renderer
+ * binds them. Innermost and latest names first.
+ */
+export function setNames(text: string, offset = text.length): string[] {
+  // The names of each open branch or body, the template's first
+  const scopes: string[][] = [[]];
+  for (const span of spans(text)) {
+    if (!span.closed || span.end > offset) {
+      break;
+    }
+    if (span.kind !== "%") {
+      continue;
+    }
+    const content = text
+      .slice(span.start + 2, span.end - 1)
+      .replace(/^~/, "")
+      .trimStart();
+    const keyword = /^[A-Za-z_][\w-]*/.exec(content)?.[0];
+    if (keyword === "if" || keyword === "for") {
+      scopes.push([]);
+    } else if (keyword === "else" && scopes.length > 1) {
+      scopes[scopes.length - 1] = [];
+    } else if ((keyword === "endif" || keyword === "endfor") && scopes.length > 1) {
+      scopes.pop();
+    } else if (keyword === "set") {
+      const name = /^set\s+([A-Za-z_][\w-]*)\s*=/.exec(content);
+      if (name) {
+        scopes[scopes.length - 1].push(name[1]);
+      }
+    }
+  }
+  return [...new Set(scopes.reverse().flatMap((names) => [...names].reverse()))];
+}
+
 export interface ExpressionContext {
   kind: "$" | "%";
   /** The expression text from the opening brace to the cursor. */

@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { callAt } from "../src/server/template";
+import { callAt, setNames } from "../src/server/template";
 
 test("the call and argument at the end of an expression", () => {
   assert.deepEqual(callAt("join("), { name: "join", argument: 0 });
@@ -25,4 +25,27 @@ test("the call and argument at the end of an expression", () => {
   assert.equal(callAt("DEVICE.name"), undefined);
   assert.equal(callAt("upper(x) "), undefined);
   assert.equal(callAt("(x, "), undefined);
+});
+
+test("the names set directives set", () => {
+  const text =
+    '%{ set leafs = [for d in DEVICES : d] ~}\n%{~ set port=1 }\n%%{ set no = 1 }\n${"%{ set no = 2 }"}\n%{ set leafs = [] }\n';
+  assert.deepEqual(setNames(text), ["leafs", "port"]);
+});
+
+test("the names set directives set where they are bound", () => {
+  const text =
+    "%{ set a = 1 }\n%{ if x }%{ set b = 2 }B%{ else }E%{ set c = 3 }C%{ endif }\nAFTER%{ for i in l }%{ set d = i }D%{ endfor }%{ set e = 4 }";
+  const at = (marker: string) => setNames(text, text.indexOf(marker));
+  // Not before the directive, nor in its own expression
+  assert.deepEqual(setNames(text, 0), []);
+  assert.deepEqual(setNames(text, text.indexOf("1 }")), []);
+  assert.deepEqual(at("B"), ["b", "a"]);
+  // Not in the else branch, nor after the if
+  assert.deepEqual(at("E"), ["a"]);
+  assert.deepEqual(at("C"), ["c", "a"]);
+  assert.deepEqual(at("AFTER"), ["a"]);
+  assert.deepEqual(at("D"), ["d", "a"]);
+  // The latest first
+  assert.deepEqual(setNames(text), ["e", "a"]);
 });

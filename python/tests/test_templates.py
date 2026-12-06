@@ -103,6 +103,16 @@ def test_valid_template(server: Server) -> None:
     assert problems(server, text) == []
 
 
+def test_set_directives_of_the_renderer(server: Server) -> None:
+    # Of the renderer from utils provider 2.7.0, checked by nac-validate after 2.2.0
+    text = '%{ set h = upper(domain) ~}\nhostname: ${h}\n%{ for i in [1] }\n%{~ set m = "a" }\nmode: a\n%{ endfor }\n'
+    assert problems(server, text) == []
+    # Other unknown directives still are errors
+    ((_l, _c, severity, code, message),) = problems(server, "%{ let x = 1 }\nmode: a\n")
+    assert (severity, code) == (1, "template")
+    assert message.startswith("Unknown directive 'let'")
+
+
 def test_errors_at_their_places(server: Server) -> None:
     text = "bfd: maybe\n%{ if x }\nmode: c\nbogus: 1\n"
     assert sorted(problems(server, text)) == [
@@ -129,7 +139,13 @@ def test_context_of_a_template(server: Server, tmp_path: Path) -> None:
         "leaf_vlan": ["device group LEAFS"],
         "leaf_id": ["device leaf1"],
     }
-    assert [b["name"] for b in context["builtins"]] == ["GLOBAL", "DEVICES", "DEVICE"]
+    assert [b["name"] for b in context["builtins"]] == [
+        "GLOBAL",
+        "DEVICES",
+        "DEVICE",
+        "ITEMS",
+    ]
+    assert context["items"] == {"base": []}
     assert "try" in context["functions"] and "cidrhost" in context["functions"]
     assert "parse_vlans" in context["functions"]
     assert "expand_interfaces" in context["functions"]
@@ -264,6 +280,28 @@ def test_template_keys(tmp_path: Path) -> None:
     outside = tmp_path / "shared" / "a.yaml.tftpl"
     outside.write_text("")
     assert _template_key(outside, root) == "../shared/a.yaml.tftpl"
+
+
+def test_variables_of_items() -> None:
+    from nac_vscode.templates import _item_variables
+
+    section = {
+        "templates": [{"name": "network"}, {"name": "other"}],
+        "template_instances": [
+            {
+                "name": "PROD",
+                "template": "network",
+                "variables": {"vrf": "prod"},
+                "items": [{"variables": {"vlan_id": 10}}, {"name": "b"}],
+            },
+            {"name": "DEV", "template": "network", "variables": {"name": "dev"}},
+            {"name": "X", "template": "unknown", "variables": {"x": 1}},
+        ],
+    }
+    assert _item_variables(section) == {
+        "network": ["name", "vlan_id", "vrf"],
+        "other": [],
+    }
 
 
 def test_devices_a_template_applies_to(server: Server, tmp_path: Path) -> None:

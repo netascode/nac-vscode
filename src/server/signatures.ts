@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Daniel Schmidt
 
 // The functions templates can call, with their parameters, as the utils
-// provider (terraform-provider-utils 2.6.0, `hclTemplateFunctions`, and
+// provider (terraform-provider-utils 2.7.0, `hclTemplateFunctions`, and
 // `parse_vlans` and `expand_interfaces` of device templates) defines them,
 // with index, length, replace, coalesce and lookup as in Terraform and
 // without strlen and regexreplace from the release after 2.7.0. The

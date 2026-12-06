@@ -5,6 +5,8 @@
 - Hover and signature help describe `index`, `length`, `replace`, `coalesce` and `lookup` as they work from the utils provider release after 2.7.0, as in Terraform: `index(list, value)` returns the position of a value, `length` also counts the characters of a string, `replace` also replaces matches of a regular expression surrounded by slashes, `coalesce` skips empty strings, and the default of `lookup` is optional (`default?`)
 - Completion, hover and signature help no longer offer `strlen` and `regexreplace`, which the utils provider release after 2.7.0 removes: `length` counts the characters of a string, and `replace` replaces matches of a regular expression surrounded by slashes
 - Completion, hover and signature help offer `parse_vlans` and `expand_interfaces`, the network functions of device templates
+- Templates can use what utils provider 2.7.0 adds: the `%{ set name = expression }` directive is highlighted (checked as a directive from the nac-validate release after 2.2.0), completion and hover offer the names it sets, and a `set` snippet inserts one. Completion and hover offer the `ITEMS` variable, with the templates, the keys of an item and the variables of the instances of a template (`ITEMS.network[0].variables.`)
+- Completion and signature help offer the template functions of utils provider 2.7.0, which are those of 2.6.0
 
 ## 0.1.1
 

@@ -152,7 +152,7 @@ An interpolation in a field that takes no variables is a warning, as what it ren
 
 Templates render into the part of the schema that the module's `nac/manifest.yaml` names (`templates.file.root`), by default the configuration of a device.
 
-Inside `${ }` and `%{ }`, completion offers the variables of the devices a template applies to, `GLOBAL`, `DEVICE` and `DEVICES`, and the functions of the utils provider. While you type a function's arguments, signature help shows its parameters and their types, with the current one highlighted, e.g. `join(separator: string, lists...: list of string)`. The hover of a function shows the same and what the function does.
+Inside `${ }` and `%{ }`, completion offers the variables of the devices a template applies to, the names the template's `%{ set }` directives set, `GLOBAL`, `DEVICE`, `DEVICES` and `ITEMS` (from utils provider 2.7.0: the items of the template instances of each template, e.g. `ITEMS.network[0].variables.vlan_id`), and the functions of the utils provider. While you type a function's arguments, signature help shows its parameters and their types, with the current one highlighted, e.g. `join(separator: string, lists...: list of string)`. The hover of a function shows the same and what the function does.
 
 ### Rendering with the utils provider
 
@@ -195,6 +195,7 @@ Errors and warnings that name a file go to the Problems panel, with the source "
 | `for-devices` | templates | A loop over the devices of a device group, from `GLOBAL.devices` |
 | `if`, `if-else` | templates | `%{ if condition }` … `%{ endif }`, with an `%{ else }` branch |
 | `if-set` | templates | Lines only if an optional variable is set: `%{ if try(variable, null) != null }` |
+| `set` | templates | `%{ set name = expression }`, a name for the value of an expression (utils provider 2.7.0) |
 | `var`, `try` | templates | `${variable}`, and `${try(variable, default)}` for an optional variable |
 
 VS Code gives `.tf` and `.tofu` files a language only with the [HashiCorp Terraform](https://marketplace.visualstudio.com/items?itemName=HashiCorp.terraform) or the [OpenTofu](https://open-vsx.org/extension/OpenTofu/vscode-opentofu) extension, so the module call snippets need one of them. Data files have no snippets: completion offers their keys, required ones first.

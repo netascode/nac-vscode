@@ -50,7 +50,7 @@
       "name": "meta.embedded.directive.tftpl",
       "patterns": [
         {
-          "match": "\\b(if|else|endif|for|endfor|in)\\b",
+          "match": "\\b(if|else|endif|for|endfor|in|set)\\b",
           "name": "keyword.control.tftpl"
         },
         {
@@ -99,7 +99,7 @@
           "name": "constant.numeric.tftpl"
         },
         {
-          "match": "\\b(GLOBAL|DEVICES|DEVICE)\\b",
+          "match": "\\b(GLOBAL|DEVICES|DEVICE|ITEMS)\\b",
           "name": "variable.language.tftpl"
         },
         {

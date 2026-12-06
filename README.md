@@ -70,7 +70,7 @@ Both extensions can be installed together. This extension takes over the schema 
 - **References need a schema that declares them:** go to definition, find usages, rename, the reference counts and the highlighting of names only work with a module whose schema marks which fields refer to which items. Some module releases have no such schema yet.
 - **One module's data:** if a project has several module calls, their data is checked as one set. Terraform keeps each call's data separate.
 - **Ansible:** projects of the Ansible collections, such as ansible-dc-vxlan, aren't recognised as such. Unless the workspace folder has another project, their files are checked as NAC files of the folder, with the schema from `nac.schemaPath`, and without the collection's rules.
-- **Template functions:** completion and signature help offer the functions of utils provider 2.6.0, which may differ from the version you use.
+- **Template functions:** completion and signature help offer the functions of utils provider 2.7.0, which may differ from the version you use.
 
 ## Learn more
 
