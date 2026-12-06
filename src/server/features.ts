@@ -213,14 +213,24 @@ export function hoverText(
   return lines.join("\n");
 }
 
-/** Completion of the names an expression of a template can use. */
-export function nameItems(context: TemplateContext, range: Range): CompletionItem[] {
+/**
+ * Completion of the names an expression of a template can use. `sets` are
+ * the names of its `set` directives.
+ */
+export function nameItems(context: TemplateContext, range: Range, sets: string[] = []): CompletionItem[] {
   return [
+    ...sets.map((name, index) => ({
+      label: name,
+      kind: CompletionItemKind.Variable,
+      detail: "set by a set directive",
+      sortText: `0${String(index).padStart(4, "0")}`,
+      textEdit: { range, newText: name },
+    })),
     ...context.variables.map((v, index) => ({
       label: v.name,
       kind: CompletionItemKind.Variable,
       detail: `variable of ${v.definedIn.slice(0, 3).join(", ")}${v.definedIn.length > 3 ? ", ..." : ""}`,
-      sortText: `0${String(index).padStart(4, "0")}`,
+      sortText: `0${String(sets.length + index).padStart(4, "0")}`,
       textEdit: { range, newText: v.name },
     })),
     ...context.builtins.map((b, index) => ({
@@ -242,19 +252,49 @@ export function nameItems(context: TemplateContext, range: Range): CompletionIte
   ];
 }
 
-/** Completion of the keys of a map in an expression, e.g. after `GLOBAL.`. */
-export function memberItems(names: { name: string; detail?: string }[], range: Range): CompletionItem[] {
-  return names.map((n, index) => ({
-    label: n.name,
-    kind: CompletionItemKind.Field,
-    detail: n.detail,
-    sortText: String(index).padStart(4, "0"),
-    textEdit: { range, newText: n.name },
-  }));
+/** The keys of an item of `ITEMS`. */
+export const ITEM_KEYS = [
+  { name: "instance", detail: "the name of its template instance" },
+  { name: "name", detail: "its name in items (null without items)" },
+  { name: "index", detail: "its index in items (null without items)" },
+  { name: "variables", detail: "the instance and item variables" },
+  { name: "devices", detail: "the names of the devices it renders on" },
+];
+
+/**
+ * Completion of the keys of a map in an expression, e.g. after `GLOBAL.`.
+ * With the range from the `.` before them, keys that aren't identifiers are
+ * accessed as `["key"]`.
+ */
+export function memberItems(
+  names: { name: string; detail?: string }[],
+  range: Range,
+  dotRange?: Range,
+): CompletionItem[] {
+  return names.map((n, index) => {
+    const item: CompletionItem = {
+      label: n.name,
+      kind: CompletionItemKind.Field,
+      detail: n.detail,
+      sortText: String(index).padStart(4, "0"),
+      textEdit: { range, newText: n.name },
+    };
+    if (dotRange && !IDENTIFIER.test(n.name)) {
+      item.textEdit = { range: dotRange, newText: `[${JSON.stringify(n.name)}]` };
+      item.filterText = `.${n.name}`;
+    }
+    return item;
+  });
 }
 
-/** The hover of a name in an expression of a template. */
-export function nameHover(name: string, context: TemplateContext): string | undefined {
+/** An HCL identifier, which `.name` can access. */
+const IDENTIFIER = /^[A-Za-z_][\w-]*$/;
+
+/** The hover of a name in an expression of a template, with the names of its `set` directives. */
+export function nameHover(name: string, context: TemplateContext, sets: string[] = []): string | undefined {
+  if (sets.includes(name)) {
+    return `**${name}**: set by a \`set\` directive of the template`;
+  }
   const variable = context.variables.find((v) => v.name === name);
   if (variable) {
     return `**${name}**: variable of ${variable.definedIn.join(", ")}`;

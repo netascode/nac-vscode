@@ -71,6 +71,8 @@ export interface InitializeOptions {
 export interface TemplateContext {
   templates: string[];
   variables: { name: string; definedIn: string[] }[];
+  /** The variables of the items of each template's instances, for `ITEMS` (not from an older nac-vscode). */
+  items?: Record<string, string[]>;
   builtins: { name: string; description: string }[];
   functions: string[];
   arch: string;

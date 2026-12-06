@@ -5,7 +5,7 @@ description = "Python side of the NAC VS Code extension: schema lookups and vali
 license = { text = "MPL-2.0" }
 requires-python = ">=3.11"
 dependencies = [
-    "nac-validate>=2.2.0",
+    "nac-validate>=2.3.0",
     "nac-yaml>=2.2.1",
 ]
 

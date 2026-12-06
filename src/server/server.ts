@@ -39,6 +39,7 @@ import { Docs, type DocsSource } from "./docs";
 import { defaultHintText, defaultsHover, effectiveDocument, effectiveHover, startsWith } from "./effective";
 import {
   hoverText,
+  ITEM_KEYS,
   keyItems,
   memberItems,
   nameHover,
@@ -83,7 +84,7 @@ import {
   renderForTemplate,
 } from "./render";
 import { extensionRoot } from "./root";
-import { callAt, expressionAt, maskTemplate, memberAt } from "./template";
+import { callAt, expressionAt, maskTemplate, memberAt, setNames } from "./template";
 import { isLocalSource, moduleCalls } from "./terraform";
 
 export interface InitializationOptions {
@@ -1365,11 +1366,38 @@ async function expressionCompletion(
     start: { line: position.line, character: position.character - member.prefix.length },
     end: position,
   };
+  // From the `.` before the prefix, for names only `["..."]` can access
+  const dot = /\.[ \t]*$/.exec(before.slice(0, before.length - member.prefix.length));
+  const dotRange = dot
+    ? { start: { line: position.line, character: range.start.character - dot[0].length }, end: position }
+    : undefined;
   const context = await server.templateContext(fileURLToPath(document.uri));
   if (member.kind === "name") {
-    return nameItems(context, range);
+    return nameItems(context, range, setNames(document.getText(), document.offsetAt(position)));
   }
   const [first, ...rest] = member.base;
+  // ITEMS: the items of the instances of each template
+  if (first === "ITEMS") {
+    const items = context.items ?? {};
+    if (rest.length === 0) {
+      return memberItems(
+        Object.keys(items).map((name) => ({ name, detail: "the items of its template instances" })),
+        range,
+        dotRange,
+      );
+    }
+    if (rest.length === 2 && typeof rest[1] === "number") {
+      return memberItems(ITEM_KEYS, range);
+    }
+    if (rest.length === 3 && typeof rest[1] === "number" && rest[2] === "variables") {
+      return memberItems(
+        (items[String(rest[0])] ?? []).map((name) => ({ name, detail: `variable of instances of ${rest[0]}` })),
+        range,
+        dotRange,
+      );
+    }
+    return [];
+  }
   // GLOBAL is the architecture section, DEVICE one of its devices
   const base: DataPath | undefined =
     first === "GLOBAL"
@@ -1386,12 +1414,14 @@ async function expressionCompletion(
     return memberItems(
       context.variables.map((v) => ({ name: v.name, detail: `variable of ${v.definedIn.slice(0, 3).join(", ")}` })),
       range,
+      dotRange,
     );
   }
   const info = await server.schemaAt(base);
   return memberItems(
     (info?.children ?? []).map((c) => ({ name: c.key, detail: c.summary })),
     range,
+    dotRange,
   );
 }
 
@@ -1410,7 +1440,8 @@ async function hover(uri: string, position: { line: number; character: number })
     let end = offset;
     while (start > 0 && /[\w-]/.test(raw[start - 1])) start--;
     while (end < raw.length && /[\w-]/.test(raw[end])) end++;
-    const value = nameHover(raw.slice(start, end), await server.templateContext(fileURLToPath(uri)));
+    const sets = setNames(raw, start);
+    const value = nameHover(raw.slice(start, end), await server.templateContext(fileURLToPath(uri)), sets);
     return value
       ? {
           contents: { kind: MarkupKind.Markdown, value },

@@ -83,7 +83,7 @@ wheels = [
 
 [[package]]
 name = "nac-validate"
-version = "2.2.0"
+version = "2.3.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "jmespath" },
@@ -93,9 +93,9 @@ dependencies = [
     { name = "typer" },
     { name = "yamale" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/1a/e4/aa0df3fd23c9c7cf1d4c34e8ce9f1d5f76ab02bd5e0dac8c75d8db0bd4fb/nac_validate-2.2.0.tar.gz", hash = "sha256:ba8e1565d436417aaeb34dcf0cc3387526f3af76069d5e2485525908c53c945b", size = 245249, upload-time = "2026-11-30T11:40:58.816Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/dc/55/d6a4922a86a5f09a99bfe34e3bf467499198c7db3a6ecd0e3d199cbe52b4/nac_validate-2.3.0.tar.gz", hash = "sha256:131bb29db92d1fbe3a30602ae34974071b93bc395042564c2cefa75ab34d0099", size = 247209, upload-time = "2026-12-06T19:53:58.708Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/23/d8/9dc69875b665850f021109af0d335a5d94f3f4d7eae3e777d598115585b0/nac_validate-2.2.0-py3-none-any.whl", hash = "sha256:0128b0c56bccd88106eb0fa42744ab75f9dd85d43b06e03985259e93efd46a5e", size = 104824, upload-time = "2026-11-30T11:40:57.66Z" },
+    { url = "https://files.pythonhosted.org/packages/dd/23/a26f025fa740c4f958dac2596b616ac90a0c2d8c337170b2225414f846d4/nac_validate-2.3.0-py3-none-any.whl", hash = "sha256:4af9a7ab8eca5456c20e9fc813a5b03772d6cd69f8f6da72d1875635de34bcd7", size = 105657, upload-time = "2026-12-06T19:53:57.357Z" },
 ]
 
 [[package]]
@@ -116,7 +116,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "nac-validate", specifier = ">=2.2.0" },
+    { name = "nac-validate", specifier = ">=2.3.0" },
     { name = "nac-yaml", specifier = ">=2.2.1" },
 ]
 

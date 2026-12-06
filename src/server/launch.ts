@@ -11,8 +11,12 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import * as path from "node:path";
 import { parse } from "yaml";
 
-/** The first nac-validate version with the library API nac-vscode uses. */
-export const MIN_NAC_VALIDATE = "2.2.0";
+/**
+ * The first nac-validate version with the library API nac-vscode uses (from
+ * 2.2.0) that also checks the templates of utils provider 2.7.0, with `set`
+ * directives and `ITEMS`.
+ */
+export const MIN_NAC_VALIDATE = "2.3.0";
 
 /** The nac-validate version a module's manifest names: the one it was tested with, not an exact requirement. */
 export interface Pin {
@@ -196,7 +200,7 @@ export function candidates(options: LaunchOptions): LaunchCandidate[] {
   return result;
 }
 
-/** Whether a nac-validate version has the library API, e.g. 2.2.0 but not 2.2.0b1 or 2.1.0. */
+/** Whether a nac-validate version is one the editor can run (MIN_NAC_VALIDATE), e.g. 2.3.0 but not 2.3.0b1 or 2.2.0. */
 export function supportsApi(version: string): boolean {
   return compareVersions(version, MIN_NAC_VALIDATE) >= 0;
 }
@@ -217,8 +221,8 @@ export function isCompatible(version: string, tested: string): boolean {
 }
 
 /**
- * The compatible releases the editor can run, which also have the library
- * API: tested with 2.1.0, `>=2.2.0,<3`. None if they are all older, e.g.
+ * The compatible releases the editor can run (MIN_NAC_VALIDATE): tested with
+ * 2.1.0, `>=2.3.0,<3`. None if they are all older, e.g.
  * tested with 1.4.0.
  */
 export function editorReleases(tested: string): string | undefined {

@@ -56,9 +56,9 @@ Only the schema, the manifest, the defaults and `versions.tf` are downloaded. Th
 
 ### Which nac-validate runs
 
-The module's `nac/manifest.yaml` names the nac-validate version the module was tested with: the installed module's, or before `terraform init`, that of the local or downloaded module. Like the `nac` CLI, the extension then runs the latest release compatible with it: that version or newer, below the next major version (the next minor version for 0.x). For a module tested with 2.1.0 that's `>=2.1.0,<3`. The extension needs 2.2.0 or later, so it runs `>=2.2.0,<3`. It uses the first of these that starts:
+The module's `nac/manifest.yaml` names the nac-validate version the module was tested with: the installed module's, or before `terraform init`, that of the local or downloaded module. Like the `nac` CLI, the extension then runs the latest release compatible with it: that version or newer, below the next major version (the next minor version for 0.x). For a module tested with 2.1.0 that's `>=2.1.0,<3`. The extension needs 2.3.0 or later, so it runs `>=2.3.0,<3`. It uses the first of these that starts:
 1. `nac.server.command`, if set.
-2. `uvx` with the latest compatible release, if uv is installed and one is 2.2.0 or later.
+2. `uvx` with the latest compatible release, if uv is installed and one is 2.3.0 or later.
 3. `nac-vscode` of the active Python environment: the one the Python extension selected for the project, such as a `.venv` where you installed nac-vscode. Trusted workspaces only.
 4. `nac-vscode` on `PATH`.
 5. The nac-validate bundled with the extension, with the active Python environment's Python if it's 3.11 or later, else a Python 3.11 or later from `PATH`.
@@ -152,7 +152,7 @@ An interpolation in a field that takes no variables is a warning, as what it ren
 
 Templates render into the part of the schema that the module's `nac/manifest.yaml` names (`templates.file.root`), by default the configuration of a device.
 
-Inside `${ }` and `%{ }`, completion offers the variables of the devices a template applies to, `GLOBAL`, `DEVICE` and `DEVICES`, and the functions of the utils provider. While you type a function's arguments, signature help shows its parameters and their types, with the current one highlighted, e.g. `join(separator: string, lists...: list of string)`. The hover of a function shows the same and what the function does.
+Inside `${ }` and `%{ }`, completion offers the variables of the devices a template applies to, the names the template's `%{ set }` directives set, `GLOBAL`, `DEVICE`, `DEVICES` and `ITEMS` (from utils provider 2.7.0: the items of the template instances of each template, e.g. `ITEMS.network[0].variables.vlan_id`), and the functions of the utils provider. While you type a function's arguments, signature help shows its parameters and their types, with the current one highlighted, e.g. `join(separator: string, lists...: list of string)`. The hover of a function shows the same and what the function does.
 
 ### Rendering with the utils provider
 
@@ -195,6 +195,7 @@ Errors and warnings that name a file go to the Problems panel, with the source "
 | `for-devices` | templates | A loop over the devices of a device group, from `GLOBAL.devices` |
 | `if`, `if-else` | templates | `%{ if condition }` … `%{ endif }`, with an `%{ else }` branch |
 | `if-set` | templates | Lines only if an optional variable is set: `%{ if try(variable, null) != null }` |
+| `set` | templates | `%{ set name = expression }`, a name for the value of an expression (utils provider 2.7.0) |
 | `var`, `try` | templates | `${variable}`, and `${try(variable, default)}` for an optional variable |
 
 VS Code gives `.tf` and `.tofu` files a language only with the [HashiCorp Terraform](https://marketplace.visualstudio.com/items?itemName=HashiCorp.terraform) or the [OpenTofu](https://open-vsx.org/extension/OpenTofu/vscode-opentofu) extension, so the module call snippets need one of them. Data files have no snippets: completion offers their keys, required ones first.

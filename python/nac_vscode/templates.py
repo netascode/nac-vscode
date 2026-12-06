@@ -7,8 +7,8 @@ A template is checked with nac-validate's ``check_template()`` against the
 part of the schema it renders into (the template root, e.g. the
 configuration of a device). Inside ``${ }``, a template can use the variables
 of the devices and device groups it is applied to and of ``global``, the
-built-in variables ``GLOBAL``, ``DEVICES`` and ``DEVICE``, and the functions
-of the renderer (``renderDeviceConfigs`` of terraform-provider-utils).
+built-in variables ``GLOBAL``, ``DEVICES``, ``DEVICE`` and ``ITEMS``, and the
+functions of the renderer (``renderDeviceConfigs`` of terraform-provider-utils).
 """
 
 import os
@@ -110,6 +110,8 @@ BUILTINS = {
     "DEVICES": "The devices: `name`, `device_groups`, `template_instances` and "
     "`variables` of each",
     "DEVICE": "The device the template is rendered for, like an item of `DEVICES`",
+    "ITEMS": "The items of the template instances by template, e.g. `ITEMS.network`: "
+    "`instance`, `name`, `index`, `variables` and the `devices` it renders on of each",
 }
 
 
@@ -315,19 +317,24 @@ def template_context(
     Variables are those of the devices, device groups and template instances
     the template (by its file name in ``<arch>.templates``) is applied to, and
     of ``global``; all variables of the model if no template names the file.
+    ``items`` are the variables of the instances of each template, and their
+    items, for ``ITEMS``.
     """
     variables: dict[str, list[str]] = {}
     names: list[str] = []
+    items: dict[str, list[str]] = {}
     merged = workspace._merge() if workspace is not None else None
     section = merged.result.data.get(arch) if merged is not None else None
     if isinstance(section, dict):
         names = _template_names(section, root_dir, file)
         _collect(variables, section, names)
+        items = _item_variables(section)
     return {
         "templates": names,
         "variables": [
             {"name": k, "definedIn": v} for k, v in sorted(variables.items())
         ],
+        "items": items,
         "builtins": [{"name": k, "description": v} for k, v in BUILTINS.items()],
         "functions": FUNCTIONS,
         "arch": arch,
@@ -382,6 +389,22 @@ def _collect(
             add(instance.get("variables"), f"template instance {instance.get('name')}")
             for item in _items(instance.get("items")):
                 add(item.get("variables"), f"template instance {instance.get('name')}")
+
+
+def _item_variables(section: dict[str, Any]) -> dict[str, list[str]]:
+    """The variables of the items in ``ITEMS`` of each template: of its
+    instances and their items."""
+    found: dict[str, set[str]] = {
+        str(t.get("name")): set() for t in _items(section.get("templates"))
+    }
+    for instance in _items(section.get("template_instances")):
+        names = found.get(str(instance.get("template")))
+        if names is None:
+            continue
+        for source in [instance, *_items(instance.get("items"))]:
+            if isinstance(source.get("variables"), dict):
+                names.update(str(k) for k in source["variables"])
+    return {k: sorted(v) for k, v in found.items()}
 
 
 def _items(value: Any) -> list[dict[str, Any]]:

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { KeyContext } from "../src/server/cursor";
-import { nameHover, requiredKeysItem, signatureHelp } from "../src/server/features";
+import { memberItems, nameHover, requiredKeysItem, signatureHelp } from "../src/server/features";
 import type { SchemaChild, SchemaInfo, TemplateContext } from "../src/server/python";
 import { SIGNATURES } from "../src/server/signatures";
 
@@ -55,6 +55,30 @@ test("every template function has a description", () => {
 test("hover of a template function: its signature", () => {
   const context: TemplateContext = { templates: [], variables: [], builtins: [], functions: ["upper"], arch: "nxos" };
   assert.match(nameHover("upper", context) ?? "", /^```\nupper\(str: string\)\n```\n\nReturns the given string/);
+});
+
+test("hover of a name a set directive sets", () => {
+  const context: TemplateContext = {
+    templates: [],
+    variables: [{ name: "leafs", definedIn: ["global"] }],
+    builtins: [],
+    functions: [],
+    arch: "nxos",
+  };
+  // The set directive takes precedence over a variable of the same name
+  assert.match(nameHover("leafs", context, ["leafs"]) ?? "", /set by a `set` directive/);
+  assert.match(nameHover("leafs", context) ?? "", /variable of global/);
+});
+
+test("completion of keys that aren't identifiers: with brackets", () => {
+  const range = { start: { line: 0, character: 8 }, end: { line: 0, character: 8 } };
+  const dotRange = { start: { line: 0, character: 7 }, end: { line: 0, character: 8 } };
+  const [plain, bracketed] = memberItems([{ name: "net-1" }, { name: '9 "x"' }], range, dotRange);
+  assert.deepEqual(plain.textEdit, { range, newText: "net-1" });
+  assert.deepEqual(bracketed.textEdit, { range: dotRange, newText: '["9 \\"x\\""]' });
+  assert.equal(bracketed.filterText, '.9 "x"');
+  // Without the range of the dot: as is
+  assert.deepEqual(memberItems([{ name: "9" }], range)[0].textEdit, { range, newText: "9" });
 });
 
 const child = (key: string, required: boolean, kinds = ["scalar"], primaryKey?: string): SchemaChild => ({
