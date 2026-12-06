@@ -62,8 +62,8 @@ test("versions", () => {
   assert.ok(compareVersions("2.2.0rc1", "2.2.0b2") > 0);
   assert.ok(compareVersions("2.10.0", "2.9.9") > 0);
   assert.equal(compareVersions("2.2", "2.2.0"), 0);
-  assert.ok(supportsApi("2.2.0") && supportsApi("3.0.0"));
-  assert.ok(!supportsApi("2.2.0b1") && !supportsApi("2.1.0"));
+  assert.ok(supportsApi("2.3.0") && supportsApi("3.0.0"));
+  assert.ok(!supportsApi("2.3.0b1") && !supportsApi("2.2.0"));
 });
 
 test("releases compatible with the tested version, as the nac CLI takes them", () => {
@@ -72,9 +72,11 @@ test("releases compatible with the tested version, as the nac CLI takes them", (
   assert.ok(isCompatible("2.3.4", "2.1.0") && isCompatible("2.1.0", "2.1.0"));
   assert.ok(!isCompatible("2.0.9", "2.1.0") && !isCompatible("3.0.0", "2.1.0") && !isCompatible("3.0.0b1", "2.1.0"));
   assert.ok(isCompatible("0.13.5", "0.13.1") && !isCompatible("0.14.0", "0.13.1"));
-  // The ones with the library API
-  assert.equal(editorReleases("2.1.0"), ">=2.2.0,<3");
+  // The ones the editor can run
+  assert.equal(editorReleases("2.1.0"), ">=2.3.0,<3");
+  assert.equal(editorReleases("2.2.0"), ">=2.3.0,<3");
   assert.equal(editorReleases("2.3.0"), ">=2.3.0,<3");
+  assert.equal(editorReleases("2.4.1"), ">=2.4.1,<3");
   assert.equal(editorReleases("3.0.0"), ">=3.0.0,<4");
   assert.equal(editorReleases("1.4.0"), undefined);
   assert.equal(editorReleases("0.13.1"), undefined);
@@ -83,22 +85,22 @@ test("releases compatible with the tested version, as the nac CLI takes them", (
 test("launch order", () => {
   const which = (name: string) => (["uvx", "uv", "python3"].includes(name) ? `/bin/${name}` : undefined);
   const extensionPath = path.join(__dirname, "..", "..");
-  const pin = { version: "2.2.1", module: "nxos", manifest: "m" };
+  const pin = { version: "2.3.1", module: "nxos", manifest: "m" };
   const labels = (options: Parameters<typeof candidates>[0]) =>
     candidates({ isPython311: () => true, ...options }).map((c) => c.label);
   assert.deepEqual(labels({ extensionPath, pin, which, serverCommand: ["x"] }), [
     "nac.server.command",
-    "nac-validate >=2.2.1,<3 with uvx",
+    "nac-validate >=2.3.1,<3 with uvx",
     "development environment (uv run)",
     ...(existsSync(path.join(extensionPath, "bundled", "python")) ? ["bundled nac-validate"] : []),
   ]);
   const [uvx] = candidates({ extensionPath, pin, which });
-  assert.deepEqual(uvx.command.slice(-4), ["--with", "nac-validate>=2.2.1,<3", "nac-vscode", "serve"]);
+  assert.deepEqual(uvx.command.slice(-4), ["--with", "nac-validate>=2.3.1,<3", "nac-vscode", "serve"]);
   // In a checkout uvx installs python/, not a possibly stale bundle
   assert.equal(uvx.command[2], path.join(extensionPath, "python"));
-  // Tested with a version without the library API: the compatible releases that have it
+  // Tested with a version the editor can't run: the compatible releases it can
   const [older] = candidates({ extensionPath, pin: { ...pin, version: "2.1.0" }, which });
-  assert.equal(older.label, "nac-validate >=2.2.0,<3 with uvx");
+  assert.equal(older.label, "nac-validate >=2.3.0,<3 with uvx");
   // None of the compatible releases has it
   assert.deepEqual(labels({ extensionPath, pin: { ...pin, version: "1.4.0" }, which }), [
     "development environment (uv run)",

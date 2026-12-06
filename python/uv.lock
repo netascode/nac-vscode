@@ -116,7 +116,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "nac-validate", specifier = ">=2.2.0" },
+    { name = "nac-validate", specifier = ">=2.3.0" },
     { name = "nac-yaml", specifier = ">=2.2.1" },
 ]
 

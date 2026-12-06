@@ -56,9 +56,9 @@ Only the schema, the manifest, the defaults and `versions.tf` are downloaded. Th
 
 ### Which nac-validate runs
 
-The module's `nac/manifest.yaml` names the nac-validate version the module was tested with: the installed module's, or before `terraform init`, that of the local or downloaded module. Like the `nac` CLI, the extension then runs the latest release compatible with it: that version or newer, below the next major version (the next minor version for 0.x). For a module tested with 2.1.0 that's `>=2.1.0,<3`. The extension needs 2.2.0 or later, so it runs `>=2.2.0,<3`. It uses the first of these that starts:
+The module's `nac/manifest.yaml` names the nac-validate version the module was tested with: the installed module's, or before `terraform init`, that of the local or downloaded module. Like the `nac` CLI, the extension then runs the latest release compatible with it: that version or newer, below the next major version (the next minor version for 0.x). For a module tested with 2.1.0 that's `>=2.1.0,<3`. The extension needs 2.3.0 or later, so it runs `>=2.3.0,<3`. It uses the first of these that starts:
 1. `nac.server.command`, if set.
-2. `uvx` with the latest compatible release, if uv is installed and one is 2.2.0 or later.
+2. `uvx` with the latest compatible release, if uv is installed and one is 2.3.0 or later.
 3. `nac-vscode` of the active Python environment: the one the Python extension selected for the project, such as a `.venv` where you installed nac-vscode. Trusted workspaces only.
 4. `nac-vscode` on `PATH`.
 5. The nac-validate bundled with the extension, with the active Python environment's Python if it's 3.11 or later, else a Python 3.11 or later from `PATH`.

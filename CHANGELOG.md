@@ -7,7 +7,7 @@
 - Completion, hover and signature help offer `parse_vlans` and `expand_interfaces`, the network functions of device templates
 - Templates can use what utils provider 2.7.0 adds: the `%{ set name = expression }` directive is highlighted (checked as a directive from nac-validate 2.3.0), completion and hover offer the names it sets, and a `set` snippet inserts one. Completion and hover offer the `ITEMS` variable, with the templates, the keys of an item and the variables of the instances of a template (`ITEMS.network[0].variables.`)
 - Completion and signature help offer the template functions of utils provider 2.8.0
-- Bundle nac-validate 2.3.0, for when uv is not available
+- Require nac-validate 2.3.0 or later, which checks `set` directives and `ITEMS` (2.2.0 reports `%{ set }` as an unknown directive), and bundle 2.3.0
 
 ## 0.1.1
 
