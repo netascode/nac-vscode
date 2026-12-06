@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 - Hover and signature help describe `index`, `length`, `replace`, `coalesce` and `lookup` as they work from utils provider 2.8.0, as in Terraform: `index(list, value)` returns the position of a value, `length` also counts the characters of a string, `replace` also replaces matches of a regular expression surrounded by slashes, `coalesce` skips empty strings, and the default of `lookup` is optional (`default?`)
 - Completion, hover and signature help no longer offer `strlen` and `regexreplace`, which utils provider 2.8.0 removes: `length` counts the characters of a string, and `replace` replaces matches of a regular expression surrounded by slashes
