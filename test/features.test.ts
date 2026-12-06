@@ -29,6 +29,12 @@ test("signature help of a template function", () => {
   assert.equal(signatureHelp({ name: "DEVICE", argument: 0 }), null);
 });
 
+test("signature help of a function with an optional parameter", () => {
+  const help = signatureHelp({ name: "lookup", argument: 2 });
+  assert.equal(help?.signatures[0].label, "lookup(inputMap: any type, key: string, default?: any type)");
+  assert.equal(help?.activeParameter, 2);
+});
+
 test("every template function has a description", () => {
   for (const [name, signature] of Object.entries(SIGNATURES)) {
     assert.ok(signature.description, name);

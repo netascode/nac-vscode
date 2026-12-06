@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Hover and signature help describe `index`, `length`, `replace`, `coalesce` and `lookup` as they work from the utils provider release after 2.7.0, as in Terraform: `index(list, value)` returns the position of a value, `length` also counts the characters of a string, `replace` also replaces matches of a regular expression surrounded by slashes, `coalesce` skips empty strings, and the default of `lookup` is optional (`default?`)
+
 ## 0.1.1
 
 - Templates (`.tftpl`) in `yaml_directories` and `yaml_files`, where newer module releases read them, are rendered and previewed like those in `template_directories` and `template_files`, and are never read as data

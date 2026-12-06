@@ -3,14 +3,18 @@
 
 // The functions templates can call, with their parameters, as the utils
 // provider (terraform-provider-utils 2.6.0, `hclTemplateFunctions`) defines
-// them. The descriptions are go-cty's; the provider's own functions have
-// none, so theirs follow the Terraform documentation of the same functions.
+// them, with index, length, replace, coalesce and lookup as in Terraform from
+// the release after 2.7.0. The descriptions are go-cty's; the provider's own
+// functions have none, so theirs follow the Terraform documentation of the
+// same functions.
 
 export interface FunctionParameter {
   name: string;
   /** The type it takes, e.g. `string` or `list of string`. */
   type: string;
   description?: string;
+  /** Whether it can be left out, like the default of `lookup`. */
+  optional?: boolean;
 }
 
 export interface FunctionSignature {
@@ -103,7 +107,7 @@ export const SIGNATURES: Record<string, FunctionSignature> = {
   },
   coalesce: {
     description:
-      "Returns the first of the given arguments that isn't null, or raises an error if there are no non-null arguments.",
+      "Returns the first of the given arguments that isn't null or an empty string, or raises an error if there is no such argument.",
     params: [],
     varParam: { name: "vals", type: "any type" },
   },
@@ -196,10 +200,10 @@ export const SIGNATURES: Record<string, FunctionSignature> = {
   },
   index: {
     description:
-      "Returns the element with the given key from the given collection, or raises an error if there is no such element.",
+      "Returns the zero-based position of the first element of the given list that equals the given value, or raises an error if there is no such element.",
     params: [
-      { name: "collection", type: "any type" },
-      { name: "key", type: "any type" },
+      { name: "list", type: "any type", description: "The list or tuple to search." },
+      { name: "value", type: "any type", description: "The value to search for." },
     ],
   },
   join: {
@@ -228,8 +232,9 @@ export const SIGNATURES: Record<string, FunctionSignature> = {
     ],
   },
   length: {
-    description: "Returns the number of elements in the given collection.",
-    params: [{ name: "collection", type: "any type" }],
+    description:
+      "Returns the length of the given value: the number of characters of a string, the number of elements of a list, set or map, or the number of attributes of an object.",
+    params: [{ name: "value", type: "any type" }],
   },
   log: {
     description: "Returns the logarithm of the given number in the given base.",
@@ -240,11 +245,11 @@ export const SIGNATURES: Record<string, FunctionSignature> = {
   },
   lookup: {
     description:
-      "Returns the value of the element with the given key from the given map, or returns the default value if there is no such element.",
+      "Returns the value of the element with the given key from the given map or object, or returns the default value if there is no such element. Without a default value, a missing key is an error.",
     params: [
       { name: "inputMap", type: "any type" },
       { name: "key", type: "string" },
-      { name: "default", type: "any type" },
+      { name: "default", type: "any type", optional: true },
     ],
   },
   lower: {
@@ -318,10 +323,15 @@ export const SIGNATURES: Record<string, FunctionSignature> = {
     ],
   },
   replace: {
-    description: "Replaces all instances of the given substring in the given string with the given replacement string.",
+    description:
+      "Replaces all instances of the given substring in the given string with the given replacement string. A substring surrounded by slashes is a regular expression, whose groups the replacement can refer to with $1, $2 and so on.",
     params: [
       { name: "str", type: "string", description: "The string to search within." },
-      { name: "substr", type: "string", description: "The substring to search for." },
+      {
+        name: "substr",
+        type: "string",
+        description: "The substring to search for, or a regular expression surrounded by slashes (`/^Eth/`).",
+      },
       { name: "replace", type: "string", description: "The new substring to replace substr with." },
     ],
   },
