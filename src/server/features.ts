@@ -297,10 +297,13 @@ export function signatureHelp(call: Call): SignatureHelp | null {
   };
 }
 
-/** A function's signature, e.g. `join(separator: string, lists...: list of string)`, with where each parameter is. */
+/** A function's signature, e.g. `join(separator: string, lists...: list of string)` or `lookup(inputMap: any type, key: string, default?: any type)`, with where each parameter is. */
 function signature(name: string): { label: string; parameters: ParameterInformation[] } {
   const found = SIGNATURES[name];
-  const params: [string, FunctionParameter][] = found.params.map((p) => [`${p.name}: ${p.type}`, p]);
+  const params: [string, FunctionParameter][] = found.params.map((p) => [
+    `${p.name}${p.optional ? "?" : ""}: ${p.type}`,
+    p,
+  ]);
   if (found.varParam) {
     params.push([`${found.varParam.name}...: ${found.varParam.type}`, found.varParam]);
   }
