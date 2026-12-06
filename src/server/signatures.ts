@@ -2,11 +2,13 @@
 // Copyright (c) 2026 Daniel Schmidt
 
 // The functions templates can call, with their parameters, as the utils
-// provider (terraform-provider-utils 2.6.0, `hclTemplateFunctions`) defines
-// them, with index, length, replace, coalesce and lookup as in Terraform from
-// the release after 2.7.0. The descriptions are go-cty's; the provider's own
-// functions have none, so theirs follow the Terraform documentation of the
-// same functions.
+// provider (terraform-provider-utils 2.6.0, `hclTemplateFunctions`, and
+// `parse_vlans` and `expand_interfaces` of device templates) defines them,
+// with index, length, replace, coalesce and lookup as in Terraform and
+// without strlen and regexreplace from the release after 2.7.0. The
+// descriptions are go-cty's; the provider's own functions have none, so theirs
+// follow the Terraform documentation of the same functions, or the provider's
+// documentation where Terraform has none.
 
 export interface FunctionParameter {
   name: string;
@@ -158,6 +160,17 @@ export const SIGNATURES: Record<string, FunctionSignature> = {
       { name: "suffix", type: "string" },
     ],
   },
+  expand_interfaces: {
+    description:
+      'Expands interface ranges in CLI notation to a list of interface IDs, in the given order: `expand_interfaces("1/10,1/20-23")` is `["1/10", "1/20", "1/21", "1/22", "1/23"]`. A range applies to the last number of an ID (e.g. `1/1/1-4` for breakout ports, `10-12` for port-channels) and covers at most 1024 interfaces.',
+    params: [
+      {
+        name: "interfaces",
+        type: "any type",
+        description: 'A string such as `"1/10,1/20-23"`, or a list of them.',
+      },
+    ],
+  },
   fail: {
     description: "Stops rendering with the given error message.",
     params: [{ name: "message", type: "string" }],
@@ -277,6 +290,17 @@ export const SIGNATURES: Record<string, FunctionSignature> = {
       "Takes a list, set, or tuple value with either zero or one elements. Returns null for zero elements, and the element for one; raises an error for more.",
     params: [{ name: "list", type: "any type" }],
   },
+  parse_vlans: {
+    description:
+      'Converts VLANs in CLI notation to the `ids` and `ranges` object the device data models use for VLAN lists: `parse_vlans([10, "20-29"])` is `{ids = [10], ranges = [{from = 20, to = 29}]}`. An empty list returns an empty object and null returns null; invalid VLANs (other than IDs from 1 to 4094 and ranges of them) are errors.',
+    params: [
+      {
+        name: "vlans",
+        type: "any type",
+        description: 'A number, a string such as `"10,20-29"`, or a list of them.',
+      },
+    ],
+  },
   parseint: {
     description:
       "Parses the given string as a number of the given base, or raises an error if the string contains invalid characters.",
@@ -311,15 +335,6 @@ export const SIGNATURES: Record<string, FunctionSignature> = {
     params: [
       { name: "pattern", type: "string" },
       { name: "string", type: "string" },
-    ],
-  },
-  regexreplace: {
-    description:
-      "Applies the given regular expression pattern to the given string and replaces all matches with the given replacement string.",
-    params: [
-      { name: "str", type: "string" },
-      { name: "pattern", type: "string" },
-      { name: "replace", type: "string" },
     ],
   },
   replace: {
@@ -406,10 +421,6 @@ export const SIGNATURES: Record<string, FunctionSignature> = {
       { name: "str", type: "string" },
       { name: "substr", type: "string" },
     ],
-  },
-  strlen: {
-    description: "Returns the number of Unicode characters (technically: grapheme clusters) in the given string.",
-    params: [{ name: "str", type: "string" }],
   },
   substr: {
     description: "Extracts a substring from the given string.",

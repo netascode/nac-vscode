@@ -35,6 +35,17 @@ test("signature help of a function with an optional parameter", () => {
   assert.equal(help?.activeParameter, 2);
 });
 
+test("signature help of the network functions of device templates", () => {
+  assert.equal(
+    signatureHelp({ name: "parse_vlans", argument: 0 })?.signatures[0].label,
+    "parse_vlans(vlans: any type)",
+  );
+  assert.equal(
+    signatureHelp({ name: "expand_interfaces", argument: 0 })?.signatures[0].label,
+    "expand_interfaces(interfaces: any type)",
+  );
+});
+
 test("every template function has a description", () => {
   for (const [name, signature] of Object.entries(SIGNATURES)) {
     assert.ok(signature.description, name);

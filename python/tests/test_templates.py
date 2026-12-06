@@ -131,6 +131,10 @@ def test_context_of_a_template(server: Server, tmp_path: Path) -> None:
     }
     assert [b["name"] for b in context["builtins"]] == ["GLOBAL", "DEVICES", "DEVICE"]
     assert "try" in context["functions"] and "cidrhost" in context["functions"]
+    assert "parse_vlans" in context["functions"]
+    assert "expand_interfaces" in context["functions"]
+    assert "strlen" not in context["functions"]
+    assert "regexreplace" not in context["functions"]
     assert context["arch"] == "nxos"
 
 
