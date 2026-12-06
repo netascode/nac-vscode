@@ -104,7 +104,7 @@ def test_valid_template(server: Server) -> None:
 
 
 def test_set_directives_of_the_renderer(server: Server) -> None:
-    # Of the renderer from utils provider 2.7.0, checked by nac-validate after 2.2.0
+    # Of the renderer from utils provider 2.7.0, checked by nac-validate from 2.3.0
     text = '%{ set h = upper(domain) ~}\nhostname: ${h}\n%{ for i in [1] }\n%{~ set m = "a" }\nmode: a\n%{ endfor }\n'
     assert problems(server, text) == []
     # Other unknown directives still are errors

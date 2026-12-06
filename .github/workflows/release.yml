@@ -10,7 +10,7 @@ on:
 env:
   # The nac-validate release bundled into the .vsix, for when uv is not
   # available. It must be on PyPI.
-  NAC_VALIDATE: "2.2.0"
+  NAC_VALIDATE: "2.3.0"
 
 jobs:
   test:
