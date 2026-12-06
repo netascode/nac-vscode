@@ -21,7 +21,8 @@ from nac_validate.tftpl import TEMPLATE_SUFFIX, _wrap, check_template
 from .diagnostics import ERROR, WARNING, _at_path, diagnostic, merge_alternatives
 from .workspace import Workspace, normalize
 
-# The functions of the renderer, from hcl_template.go of terraform-provider-utils
+# The functions of the renderer, from hcl_template.go and hcl_template_network.go
+# (device templates) of terraform-provider-utils
 FUNCTIONS = sorted(
     [
         "abs",
@@ -41,11 +42,9 @@ FUNCTIONS = sorted(
         "lower",
         "regex",
         "regexall",
-        "regexreplace",
         "replace",
         "sort",
         "split",
-        "strlen",
         "substr",
         "title",
         "trim",
@@ -101,6 +100,8 @@ FUNCTIONS = sorted(
         "base64encode",
         "base64decode",
         "fail",
+        "parse_vlans",
+        "expand_interfaces",
     ]
 )
 
