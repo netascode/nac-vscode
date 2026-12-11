@@ -1,6 +1,6 @@
 [project]
 name = "nac-vscode"
-version = "0.2.0"
+version = "0.2.1"
 description = "Python side of the NAC VS Code extension: schema lookups and validation over JSON-RPC."
 license = { text = "MPL-2.0" }
 requires-python = ">=3.11"

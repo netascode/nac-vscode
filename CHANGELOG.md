@@ -1,9 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.2.1
 
 - Before `terraform init`, a module version without a schema (older NAC module releases have none) uses the schema of the nearest higher release that has one, or, while no release has one, of the module's `main` branch, rather than no schema. Its errors are warnings, as the data model may differ, and the status bar names the version the schema is of. It only helps while you edit: the `nac-validate` task still runs without a schema, as CI does for this version, so its result matches CI. `nac.schema.nearest` turns this off
 - The `nac-validate` task no longer passes `--artifacts` to a nac-validate older than 2.1.0, which doesn't know it, when there is no schema to pass: it finds the project's `.schema.yaml` as before
+- Bundle nac-validate 2.3.1
 
 ## 0.2.0
 

@@ -2,7 +2,7 @@
   "name": "nac",
   "displayName": "Network as Code",
   "description": "Network as Code data files and templates in VS Code: the nac-validate checks of your CI as you type, completion, references and a preview of each device's rendered configuration",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "publisher": "netascode",
   "icon": "images/icon.png",
   "galleryBanner": {
