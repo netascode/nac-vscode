@@ -34,6 +34,7 @@ import {
   type WorkspaceSymbol,
 } from "vscode-languageserver/node";
 import { TextDocument } from "vscode-languageserver-textdocument";
+import { approximateNote, downloadedLabel, relaxed } from "./approximate";
 import { contextAt, type DataPath, nodeAt } from "./cursor";
 import { Docs, type DocsSource } from "./docs";
 import { defaultHintText, defaultsHover, effectiveDocument, effectiveHover, startsWith } from "./effective";
@@ -131,6 +132,8 @@ interface Fallback {
   rules: string[];
   label: string;
   pin?: Pin;
+  /** Of another version than the module call's, which has none: the call's version. */
+  requested?: string;
 }
 
 /**
@@ -161,8 +164,9 @@ function fallback(rootPath: string | undefined): Fallback | undefined {
       schema: path.join(downloaded.dir, "nac", "schema.yaml"),
       // Rules are code: only those of an installed module run
       rules: [],
-      label: `${module}, downloaded from the registry`,
+      label: downloadedLabel(downloaded),
       pin: readManifest(path.join(downloaded.dir, "nac", "manifest.yaml"), module),
+      requested: downloaded.requested,
     };
   }
   return undefined;
@@ -175,8 +179,11 @@ export interface ProjectInfo {
   /** The module whose manifest names the nac-validate version it was tested with: installed, or of the fallback schema. */
   pin?: { module: string; nacValidate: string };
   nacValidate?: { version: string; launch: string };
-  /** `fallback`: of a module not installed yet (a local one, or downloaded), not found by nac-validate. */
-  schema?: { path?: string; origin: string; version?: string; fallback?: boolean };
+  /**
+   * `fallback`: of a module not installed yet (a local one, or downloaded), not found by nac-validate;
+   * `approximate`: of another version than the module call's, which has none.
+   */
+  schema?: { path?: string; origin: string; version?: string; fallback?: boolean; approximate?: boolean };
   /** The data paths of the module calls, and those that don't exist. */
   dataPaths: string[];
   missing: string[];
@@ -234,6 +241,9 @@ let downloadError: string | undefined;
 // Why the provider can't render: it didn't start, or crashed too often
 let renderProblem: string | undefined;
 let crashes = 0;
+// The schema is of another version than the module call's, which has none:
+// its errors are warnings, as the data model may differ (approximate.ts)
+let approximateSchema = false;
 
 connection.onInitialize((params): InitializeResult => {
   // Watch YAML files on disk (registered by the client), see onDidChangeWatchedFiles
@@ -272,6 +282,8 @@ function status(value: Status): void {
 
 /** Starts the Python server with the first launch command that works. */
 async function start(rootPath: string | undefined): Promise<boolean> {
+  // Set again once a schema is loaded
+  approximateSchema = false;
   const extensionPath = options.extensionPath ?? extensionRoot();
   const installed = findPin(rootPath);
   // Not installed yet: the module's schema, if it is local or downloaded
@@ -377,8 +389,14 @@ async function start(rootPath: string | undefined): Promise<boolean> {
     if (rootPath) {
       notes.push(...changedModules(rootPath));
     }
-    if (backup && options.downloadedModule && result.schema.origin === backup.label) {
+    const usesBackup = backup !== undefined && result.schema.origin === backup.label;
+    approximateSchema = usesBackup && backup.requested !== undefined;
+    if (usesBackup && options.downloadedModule) {
       notes.push("The module is not installed: run terraform init (or tofu init) for its rules");
+    }
+    const note = approximateSchema && options.downloadedModule ? approximateNote(options.downloadedModule) : undefined;
+    if (note) {
+      notes.push(note);
     }
     const excluded = [result.schema.path, result.defaults].filter((p): p is string => !!p);
     files = new NacFiles(rootPath, result.rootKeys, options.files, directories, excluded);
@@ -416,7 +434,8 @@ async function start(rootPath: string | undefined): Promise<boolean> {
         path: result.schema.path ?? undefined,
         origin: result.schema.origin,
         version: result.schema.version ?? undefined,
-        fallback: backup !== undefined && result.schema.origin === backup.label,
+        fallback: usesBackup,
+        approximate: approximateSchema || undefined,
       },
       templateRoot: templateRoot?.join("."),
       rules: { count: result.rules, loaded: result.rulesLoaded, enabled: !!options.rules },
@@ -1098,7 +1117,7 @@ function uriOf(file: string): string {
 }
 
 function lspDiagnostic(diagnostic: PythonDiagnostic): Diagnostic {
-  const { relatedInformation, ...rest } = diagnostic;
+  const { relatedInformation, ...rest } = relaxed(diagnostic, approximateSchema);
   return {
     ...rest,
     relatedInformation: relatedInformation?.map((r) => ({
@@ -1169,7 +1188,7 @@ async function validate(uri: string, version: number): Promise<void> {
       const diagnostics = rendered
         ? [...(rendered.checked ?? result.diagnostics), ...rendered.errors]
         : result.diagnostics;
-      connection.sendDiagnostics({ uri, version, diagnostics });
+      connection.sendDiagnostics({ uri, version, diagnostics: diagnostics.map((d) => relaxed(d, approximateSchema)) });
     }
   } catch (error) {
     connection.console.error(`Validation of ${uri} failed: ${(error as Error).message}`);

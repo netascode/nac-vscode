@@ -110,6 +110,11 @@
           "default": true,
           "description": "If the project's NAC module is not installed (terraform init or tofu init not run yet), download its schema from the Terraform Registry, for the version the module call allows. Its rules are only used once the module is installed."
         },
+        "nac.schema.nearest": {
+          "type": "boolean",
+          "default": true,
+          "description": "If the version of the module call has no schema (older NAC module releases have none), use the schema of the nearest higher release that has one, or, while no release has one, of the module's main branch. Its data model may differ, so its errors are shown as warnings. Only while the module is not installed, with nac.schema.download."
+        },
         "nac.render.enabled": {
           "type": "boolean",
           "default": true,

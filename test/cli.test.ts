@@ -113,9 +113,14 @@ test("the schema and rules nac-validate uses", () => {
     "-s",
     local,
   ]);
+  // Of another version, as the module's has none: not used, like CI has none
+  assert.deepEqual(args({ schema: { path: local, fallback: true, approximate: true } }).slice(1), ["--artifacts"]);
   // Before --artifacts (2.1.0), the schema as the language server found it
   assert.deepEqual(args({ pin: "2.0.0", schema: { path: local }, exists: () => false }).slice(3), ["-s", local]);
   assert.deepEqual(args({ pin: "2.1.0", schema: { path: local } }).slice(3), ["--artifacts"]);
+  // Before --artifacts, without a schema to pass: .schema.yaml of the project, as nac-validate finds it
+  assert.deepEqual(args({ pin: "2.0.0", schema: { path: local, approximate: true } }).slice(3), []);
+  assert.deepEqual(args({ pin: "2.0.0" }).slice(3), []);
 });
 
 test("without data paths: the NAC files, else the project", () => {

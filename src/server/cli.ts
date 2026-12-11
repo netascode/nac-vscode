@@ -20,8 +20,12 @@ export interface CliOptions {
   /** `nac.schemaPath` and `nac.rulesPaths`. */
   schemaPath?: string;
   rulesPaths?: string[];
-  /** The schema the language server uses; `fallback` if nac-validate wouldn't find it. */
-  schema?: { path?: string; fallback?: boolean };
+  /**
+   * The schema the language server uses; `fallback` if nac-validate wouldn't
+   * find it; `approximate` if it is of another version than the module's,
+   * which has none, so it isn't used: CI has no schema either.
+   */
+  schema?: { path?: string; fallback?: boolean; approximate?: boolean };
   /** The data files the language server holds, if the module calls name none. */
   files?: string[];
   /** The interpreter of the active Python environment. */
@@ -86,19 +90,25 @@ function cliExecutable(
 
 /**
  * How nac-validate finds the schema and rules: as set in the settings, the
- * schema of a module not installed yet (with its rules, if it is local), or
+ * schema of a module not installed yet (with its rules, if it is local; not
+ * another version's, used as the module's version has none), or
  * like the language server, from the project's directory (`--artifacts`).
  */
 function schemaArgs(options: CliOptions, version: string | undefined, exists: (file: string) => boolean): string[] {
   if (options.schemaPath) {
     return ["-s", options.schemaPath, ...(options.rulesPaths ?? []).flatMap((r) => ["-r", r])];
   }
-  const schema = options.schema?.path;
+  const schema = options.schema?.approximate ? undefined : options.schema?.path;
   const explicit =
     schema && (options.schema?.fallback || (version !== undefined && compareVersions(version, ARTIFACTS) < 0));
   if (schema && explicit) {
     const rules = path.join(path.dirname(schema), "rules");
     return ["-s", schema, ...(exists(rules) ? ["-r", rules] : [])];
+  }
+  // Before --artifacts, nac-validate looks for .schema.yaml and .rules in
+  // the current directory, the project's
+  if (version !== undefined && compareVersions(version, ARTIFACTS) < 0) {
+    return [];
   }
   return ["--artifacts"];
 }

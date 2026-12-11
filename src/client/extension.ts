@@ -929,6 +929,7 @@ async function downloadSchema(
   }
   return downloadModule(call, {
     cacheDir: vscode.Uri.joinPath(context.globalStorageUri, "modules").fsPath,
+    nearest: config.get<boolean>("schema.nearest") !== false,
     fetch: (url, init) => fetch(url, init),
     log: (message) => output.appendLine(message),
   });
@@ -961,9 +962,10 @@ async function downloadRenderer(
   if (!calls.length) {
     return { error: "the project's .tf files call no NAC module" };
   }
-  // The module's own constraint: of the downloaded schema, or of a local module
+  // The module's own constraint: of the downloaded schema (not of another
+  // version's, used as the module call's has none), or of a local module
   const moduleDirs = [
-    ...(module ? [module.dir] : []),
+    ...(module && !module.requested ? [module.dir] : []),
     ...calls.filter((c) => isLocalSource(c.source)).map((c) => path.resolve(root, c.source)),
   ];
   const constraints = [root, ...moduleDirs].flatMap((dir) => providerConstraints(dir, "netascode/utils"));

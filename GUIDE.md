@@ -54,6 +54,8 @@ Some versions of the NAC modules, and some modules, have no schema yet. The exte
 
 Only the schema, the manifest, the defaults and `versions.tf` are downloaded. The rules are Python code, so they're used only once the module is installed. Downloads are kept, so they also work offline later. `nac.schema.download` turns downloading off.
 
+Older releases of the NAC modules have no schema. For such a version, the extension uses the schema of the nearest higher release that has one, the closest data model, or, while no release has one yet, the schema of the module's `main` branch (fetched again once a day). Its data model may differ from your version's, so its errors are shown as warnings, and the status bar names the version the schema is of. This schema only helps while you edit: the `nac-validate` task (see [Validating with the nac-validate CLI](#validating-with-the-nac-validate-cli)) still runs without a schema, as your CI pipeline does for this version, so its result matches CI. `nac.schema.nearest` turns this off.
+
 ### Which nac-validate runs
 
 The module's `nac/manifest.yaml` names the nac-validate version the module was tested with: the installed module's, or before `terraform init`, that of the local or downloaded module. Like the `nac` CLI, the extension then runs the latest release compatible with it: that version or newer, below the next major version (the next minor version for 0.x). For a module tested with 2.1.0 that's `>=2.1.0,<3`. The extension needs 2.3.0 or later, so it runs `>=2.3.0,<3`. It uses the first of these that starts:
@@ -252,6 +254,7 @@ The settings that point to programs (`nac.server.command`, `nac.render.providerP
 | `nac.inlayHints.defaults` | `false` | Also show the defaults of the keys a map doesn't set as inlay hints; the hover lists them either way |
 | `nac.codeLens.enabled` | `true` | Show code lenses: references of named items, rendering devices, the devices of a template |
 | `nac.schema.download` | `true` | Download the module's schema from the Terraform Registry while the module isn't installed |
+| `nac.schema.nearest` | `true` | If the module call's version has no schema, use that of the nearest higher release with one, or of the `main` branch, with its errors as warnings |
 | `nac.render.enabled` | `true` | Render templates with the installed utils provider (trusted workspaces only) |
 | `nac.render.providerPath` | | A `terraform-provider-utils` binary to render with instead (user settings only) |
 | `nac.docs.url` | `https://netascode.cisco.com/docs/data_models/index.json` | The index of the data model documentation, for the links to its pages; downloaded once a day and kept for offline use; empty turns the links off (user settings only) |

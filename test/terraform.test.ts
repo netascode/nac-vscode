@@ -2,12 +2,12 @@
 // Copyright (c) 2026 Daniel Schmidt
 
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 
-import { type DownloadedModule, downloadModule, type Fetch } from "../src/server/registry";
+import { type DownloadedModule, downloadModule, type Fetch, MAIN_MAX_AGE_MS } from "../src/server/registry";
 import { chooseVersion, isLocalSource, moduleCalls, parseModuleCalls, registryModule } from "../src/server/terraform";
 
 test("module calls with comments and other blocks", () => {
@@ -176,14 +176,177 @@ test("a version without a schema, kept as such", async () => {
   const { fetch, requests } = registry({ "versions.tf": "terraform {}\n" });
   const messages: string[] = [];
   const expected = { module: "netascode/nac-nxos/nxos", version: "0.4.1", withoutSchema: true };
-  assert.deepEqual(await downloadModule(CALL, { cacheDir, fetch, log: (m) => messages.push(m) }), expected);
+  const options = { cacheDir, fetch, nearest: false };
+  assert.deepEqual(await downloadModule(CALL, { ...options, log: (m) => messages.push(m) }), expected);
   assert.match(messages.join("\n"), /netascode\/nac-nxos\/nxos 0\.4\.1 has no nac\/schema\.yaml/);
   // Not asked for again: an exact version needs no request, a range only the version list
   requests.length = 0;
-  assert.deepEqual(await downloadModule({ ...CALL, version: "0.4.1" }, { cacheDir, fetch }), expected);
+  assert.deepEqual(await downloadModule({ ...CALL, version: "0.4.1" }, options), expected);
   assert.deepEqual(requests, []);
-  assert.deepEqual(await downloadModule(CALL, { cacheDir, fetch }), expected);
+  assert.deepEqual(await downloadModule(CALL, options), expected);
   assert.deepEqual(requests, ["https://registry.terraform.io/v1/modules/netascode/nac-nxos/nxos/versions"]);
+});
+
+/**
+ * A registry and GitHub of a module with releases, of which `schemas` have a
+ * schema, and a main branch whose files are `main` (changed by the tests).
+ */
+function releases(versions: string[], schemas: string[], main: Record<string, string> = {}) {
+  const requests: string[] = [];
+  const response = (status: number, text = "", headers: Record<string, string> = {}) => ({
+    ok: status < 300,
+    status,
+    headers: { get: (name: string) => headers[name.toLowerCase()] ?? null },
+    text: async () => text,
+  });
+  const fetch: Fetch = async (url) => {
+    requests.push(url);
+    if (url.endsWith("/netascode/nac-aci/aci/versions")) {
+      return response(200, JSON.stringify({ modules: [{ versions: versions.map((version) => ({ version })) }] }));
+    }
+    const download = /\/aci\/([\d.]+)\/download$/.exec(url);
+    if (download) {
+      return response(204, "", {
+        "x-terraform-get": `git::https://github.com/netascode/terraform-aci-nac-aci?ref=v${download[1]}`,
+      });
+    }
+    const raw = /^https:\/\/raw\.githubusercontent\.com\/netascode\/terraform-aci-nac-aci\/([^/]+)\/(.+)$/.exec(url);
+    if (raw) {
+      const [, ref, file] = raw;
+      const release = ref.startsWith("v") && versions.includes(ref.slice(1)) ? ref.slice(1) : undefined;
+      if (ref !== "main" && !release) {
+        return response(404);
+      }
+      if (file === "versions.tf") {
+        return response(200, "terraform {}\n");
+      }
+      if (ref === "main" && main[file] !== undefined) {
+        return response(200, main[file]);
+      }
+      if (file === "nac/schema.yaml" && release && schemas.includes(release)) {
+        return response(200, `aci: map() # ${ref}\n`);
+      }
+    }
+    return response(404);
+  };
+  return { fetch, requests };
+}
+
+const ACI = { ...CALL, name: "aci", source: "netascode/nac-aci/aci", version: "0.2.0" };
+const VERSIONS = ["0.1.0", "0.2.0", "0.3.0", "0.3.1", "0.4.0", "0.5.0", "0.6.0", "0.7.0b1"];
+
+test("a version without a schema: the nearest release's", async () => {
+  const cacheDir = mkdtempSync(path.join(tmpdir(), "nac-registry-"));
+  const { fetch, requests } = releases(VERSIONS, ["0.4.0", "0.5.0", "0.6.0"]);
+  const messages: string[] = [];
+  const downloaded = (await downloadModule(ACI, { cacheDir, fetch, log: (m) => messages.push(m) })) as DownloadedModule;
+  assert.deepEqual(downloaded, {
+    dir: path.join(cacheDir, "netascode-nac-aci-aci", "0.4.0"),
+    module: "netascode/nac-aci/aci",
+    version: "0.4.0",
+    requested: "0.2.0",
+  });
+  assert.equal(readFileSync(path.join(downloaded.dir, "nac", "schema.yaml"), "utf-8"), "aci: map() # v0.4.0\n");
+  assert.match(messages.join("\n"), /nac-aci\/aci 0\.2\.0 has no nac\/schema\.yaml: using the schema of 0\.4\.0/);
+  // The higher releases from the lowest up, four at once, and not the pre-release
+  const checked = requests.filter((r) => r.endsWith("/nac/schema.yaml")).map((r) => /\/v([\d.]+)\//.exec(r)?.[1]);
+  assert.deepEqual(checked.sort(), ["0.2.0", "0.3.0", "0.3.1", "0.4.0", "0.5.0"]);
+  // Kept: only the version list again, and offline none
+  requests.length = 0;
+  assert.deepEqual(await downloadModule(ACI, { cacheDir, fetch }), downloaded);
+  assert.deepEqual(requests, ["https://registry.terraform.io/v1/modules/netascode/nac-aci/aci/versions"]);
+  const offline: Fetch = async () => {
+    throw new Error("offline");
+  };
+  assert.deepEqual(await downloadModule(ACI, { cacheDir, fetch: offline }), downloaded);
+  // A version with a schema is its own
+  assert.equal((await downloadModule({ ...ACI, version: "0.5.0" }, { cacheDir, fetch }))?.version, "0.5.0");
+  assert.equal("requested" in ((await downloadModule({ ...ACI, version: "0.5.0" }, { cacheDir, fetch })) ?? {}), false);
+});
+
+test("a later patch release of an older line is nearer", async () => {
+  const cacheDir = mkdtempSync(path.join(tmpdir(), "nac-registry-"));
+  // 1.0.1 came out after 1.1.0, with a schema
+  const { fetch } = releases(["1.0.0", "1.0.1", "1.1.0", "1.1.1", "1.2.0", "1.3.0"], ["1.0.1", "1.2.0", "1.3.0"]);
+  const downloaded = await downloadModule({ ...ACI, version: "1.0.0" }, { cacheDir, fetch });
+  assert.equal(downloaded && "version" in downloaded ? downloaded.version : undefined, "1.0.1");
+  // A release that can't be checked is skipped, and checked again next time
+  let failing = true;
+  const flaky: Fetch = async (url) => {
+    if (failing && url.includes("/1.0.1/")) {
+      throw new Error("timeout");
+    }
+    return fetch(url);
+  };
+  const other = mkdtempSync(path.join(tmpdir(), "nac-registry-"));
+  assert.equal(
+    ((await downloadModule({ ...ACI, version: "1.0.0" }, { cacheDir: other, fetch: flaky })) as DownloadedModule)
+      .version,
+    "1.2.0",
+  );
+  failing = false;
+  assert.equal(
+    ((await downloadModule({ ...ACI, version: "1.0.0" }, { cacheDir: other, fetch: flaky })) as DownloadedModule)
+      .version,
+    "1.0.1",
+  );
+});
+
+test("a version without a schema, nor any release: the main branch's", async () => {
+  const cacheDir = mkdtempSync(path.join(tmpdir(), "nac-registry-"));
+  const main: Record<string, string> = {
+    "nac/schema.yaml": "aci: map() # main\n",
+    "defaults/defaults.yaml": "defaults: {}\n",
+  };
+  const { fetch, requests } = releases(["0.1.0", "0.2.0", "0.3.0"], [], main);
+  let now = Date.now();
+  const options = { cacheDir, fetch, now: () => now };
+  const expected = {
+    dir: path.join(cacheDir, "netascode-nac-aci-aci", "main"),
+    module: "netascode/nac-aci/aci",
+    version: "main",
+    requested: "0.2.0",
+  };
+  assert.deepEqual(await downloadModule(ACI, options), expected);
+  assert.equal(readFileSync(path.join(expected.dir, "nac", "schema.yaml"), "utf-8"), "aci: map() # main\n");
+  // Kept for a day: only the version list
+  requests.length = 0;
+  assert.deepEqual(await downloadModule(ACI, options), expected);
+  assert.deepEqual(requests, ["https://registry.terraform.io/v1/modules/netascode/nac-aci/aci/versions"]);
+  // Then fetched again, its files replaced in place (one no longer there
+  // removed); the repository is kept with the version without a schema
+  main["nac/schema.yaml"] = "aci: map() # main, a day later\n";
+  delete main["defaults/defaults.yaml"];
+  now += 2 * MAIN_MAX_AGE_MS;
+  requests.length = 0;
+  assert.deepEqual(await downloadModule(ACI, options), expected);
+  assert.ok(!requests.some((r) => r.endsWith("/download")));
+  assert.equal(
+    readFileSync(path.join(expected.dir, "nac", "schema.yaml"), "utf-8"),
+    "aci: map() # main, a day later\n",
+  );
+  assert.ok(!existsSync(path.join(expected.dir, "defaults", "defaults.yaml")));
+  assert.ok(!readdirSync(path.dirname(expected.dir)).some((name) => name.includes(".partial-")));
+  // Offline, the one kept, however old
+  now += 2 * MAIN_MAX_AGE_MS;
+  const offline: Fetch = async () => {
+    throw new Error("offline");
+  };
+  assert.deepEqual(await downloadModule(ACI, { ...options, fetch: offline }), expected);
+  // Not the version list kept offline: the main branch isn't a version
+  assert.equal(await downloadModule({ ...ACI, version: "main" }, { ...options, fetch: offline }), undefined);
+});
+
+test("no schema in any release nor the main branch", async () => {
+  const cacheDir = mkdtempSync(path.join(tmpdir(), "nac-registry-"));
+  const { fetch } = releases(["0.1.0", "0.2.0"], []);
+  const messages: string[] = [];
+  assert.deepEqual(await downloadModule(ACI, { cacheDir, fetch, log: (m) => messages.push(m) }), {
+    module: "netascode/nac-aci/aci",
+    version: "0.2.0",
+    withoutSchema: true,
+  });
+  assert.match(messages.join("\n"), /has no nac\/schema\.yaml on its main branch either/);
 });
 
 test("a failed download leaves nothing", async () => {
