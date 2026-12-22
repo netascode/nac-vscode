@@ -14,7 +14,7 @@ Each project has its own nac-validate server, data and status. The status bar sh
 
 With several projects, a project's server starts once you open one of its files, or click **Not started** under it in the Projects view. Until then, the extension doesn't check its files. This keeps a workspace with many repositories, each with its own examples and test fixtures, from starting dozens of servers. A single project starts right away.
 
-Errors such as a missing schema pop up only for projects you're working in: the only project, or one with a file open. The others show their errors in the status bar and the Projects view. **Don't Show Again** silences a project's pop-ups for the workspace. To ignore directories altogether, such as test fixtures, list them in `nac.projects.exclude`, for example `**/tests/fixtures/**`.
+Errors such as a missing schema pop up only for projects you're working in: the only project, or one with a file open. The others show their errors in the status bar and the Projects view. **Don't Show Again** silences a project's pop-ups for the workspace. It's offered in a workspace with several projects, and in any workspace when a project has no schema, such as a project of an architecture whose module has none yet, or of an Ansible collection: Red Hat YAML still checks its files with its own schema (see [With Red Hat YAML](#with-red-hat-yaml)). To ignore directories altogether, such as test fixtures, list them in `nac.projects.exclude`, for example `**/tests/fixtures/**`.
 
 In a workspace without a project, for example a Terraform repository that calls no NAC module, the extension starts nothing and stays out of the status bar. It starts as soon as a project appears.
 

@@ -787,7 +787,10 @@ class ProjectServer implements PreviewSource {
       actions.push(SET_SCHEMA);
     }
     actions.push(SHOW_OUTPUT);
-    if (servers.size > 1) {
+    // Also in a workspace with one project if it has no schema, e.g. of an
+    // architecture whose module has none yet, or an Ansible project: Red Hat
+    // YAML still checks its files, so the error would only come back each session
+    if (servers.size > 1 || status.problem === "init" || status.problem === "schema") {
       actions.push(DONT_SHOW);
     }
     void vscode.window.showErrorMessage(`NAC${where}: ${message}`, ...actions).then((choice) => {
