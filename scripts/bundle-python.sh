@@ -23,8 +23,8 @@ spec=()
 if [[ -e "${NAC_VALIDATE:-}" ]]; then spec=("$NAC_VALIDATE"); elif [[ -n "${NAC_VALIDATE:-}" ]]; then spec=("nac-validate==$NAC_VALIDATE"); fi
 uv pip install --quiet --target bundled/python --python-version 3.11 --no-compile --no-sources ./python ${spec[@]+"${spec[@]}"}
 cd bundled/python
-# Optional C extensions, with pure Python fallbacks
-rm -rf _ruamel_yaml* ruamel.yaml.clib* ruamel_yaml_clib* yaml/_yaml*.so bin _editable_impl_*
+# Optional C extensions, with pure Python fallbacks (.pyd on Windows)
+rm -rf _ruamel_yaml* ruamel.yaml.clib* ruamel_yaml_clib* yaml/_yaml*.so yaml/_yaml*.pyd bin _editable_impl_*
 # Test suites some packages ship
 rm -rf yamale/tests
 # Only the nac-validate command line uses typer, which pulls in pydantic (with
