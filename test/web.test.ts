@@ -24,6 +24,12 @@ import { findPin } from "../src/server/versions";
 import { MemoryFileSystem } from "../src/server/web/memory";
 import { type PyodideFS, remove, setUpPython, write } from "../src/server/web/pyodide-fs";
 
+/**
+ * In the browser, node:path is path-browserify, POSIX paths, as are those in
+ * memory; on Windows, Node's path makes the shared code's paths Windows paths.
+ */
+const WINDOWS = process.platform === "win32" ? "the browser's paths are POSIX, Node's on Windows aren't" : false;
+
 test("files in memory: read, list, write, rename, remove", () => {
   const files = new MemoryFileSystem();
   files.replace("/ws/p", [
@@ -57,7 +63,7 @@ test("files in memory: read, list, write, rename, remove", () => {
   assert.deepEqual(files.readdir("/ws/p"), ["new.tf"]);
 });
 
-test("the shared code reads the project from memory", () => {
+test("the shared code reads the project from memory", { skip: WINDOWS }, () => {
   const files = new MemoryFileSystem();
   files.replace("/vscode-vfs/github/o/r", [
     [
@@ -129,7 +135,7 @@ test("the GitHub repository of a registry module", () => {
   assert.equal(githubRepository("netascode/nac-nxos/nxos"), "netascode/terraform-nxos-nac-nxos");
 });
 
-test("schema from GitHub: an exact version needs no listing", async () => {
+test("schema from GitHub: an exact version needs no listing", { skip: WINDOWS }, async () => {
   setFileSystem(new MemoryFileSystem());
   try {
     const fetch = fakeFetch({ [`${RAW}/v0.4.1/nac/schema.yaml`]: "nxos: include('nxos')\n" });
@@ -162,7 +168,7 @@ test("schema from GitHub: an exact version needs no listing", async () => {
   }
 });
 
-test("schema from GitHub: a range lists the tags", async () => {
+test("schema from GitHub: a range lists the tags", { skip: WINDOWS }, async () => {
   setFileSystem(new MemoryFileSystem());
   try {
     const fetch = fakeFetch({
@@ -188,7 +194,9 @@ test("schema from GitHub: a range lists the tags", async () => {
   }
 });
 
-test("schema from GitHub: a version without one, and no listing (rate limit), takes the main branch's", async () => {
+test("schema from GitHub: a version without one, and no listing (rate limit), takes the main branch's", {
+  skip: WINDOWS,
+}, async () => {
   setFileSystem(new MemoryFileSystem());
   try {
     const fetch = fakeFetch({

@@ -30,6 +30,7 @@ import type {
   WorkspaceEdit,
 } from "vscode-languageserver-protocol";
 import { FileChangeType } from "vscode-languageserver-protocol";
+import { comparablePath } from "../src/server/files";
 
 const ROOT = path.join(__dirname, "..", "..");
 // NAC_WEBASSEMBLY=always runs the suite on the WebAssembly (Pyodide) server
@@ -94,14 +95,16 @@ class Client {
 
   /** The next diagnostics of a file, open or not, that pass a test. */
   published(file: string, test: (params: PublishDiagnosticsParams) => boolean): Promise<PublishDiagnosticsParams> {
-    const uri = pathToFileURL(file).href;
+    // The server's URI of a file that isn't open is from Python's path, which
+    // is lower case on Windows
+    const wanted = comparablePath(file);
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.listeners.delete(listener);
         reject(new Error(`No diagnostics of ${file} as expected`));
       }, 30_000);
       const listener = (params: PublishDiagnosticsParams) => {
-        if (params.uri === uri && test(params)) {
+        if (params.uri.startsWith("file:") && comparablePath(fileURLToPath(params.uri)) === wanted && test(params)) {
           clearTimeout(timer);
           this.listeners.delete(listener);
           resolve(params);
