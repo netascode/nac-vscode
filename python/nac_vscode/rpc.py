@@ -84,21 +84,32 @@ def serve(
             continue
         if message is None:
             return
-        request_id = message.get("id")
-        method = message.get("method", "")
-        response: dict[str, Any] = {"jsonrpc": "2.0", "id": request_id}
-        try:
-            handler = handlers.get(method)
-            if handler is None:
-                raise RpcError(METHOD_NOT_FOUND, f"Unknown method {method!r}")
-            response["result"] = handler(message.get("params"))
-        except RpcError as e:
-            response["error"] = _error(e.code, e.message)
-        except Exception as e:  # reported to the caller, the server keeps running
-            logger.exception("Error handling %s", method)
-            response["error"] = _error(INTERNAL_ERROR, f"{type(e).__name__}: {e}")
-        if request_id is not None:
+        response = handle(handlers, message)
+        if response is not None:
             write_message(stdout, response)
+
+
+def handle(
+    handlers: dict[str, Handler], message: dict[str, Any]
+) -> dict[str, Any] | None:
+    """The response to a message: None for a notification (without an ``id``).
+
+    An exception in a handler is returned as an error.
+    """
+    request_id = message.get("id")
+    method = message.get("method", "")
+    response: dict[str, Any] = {"jsonrpc": "2.0", "id": request_id}
+    try:
+        handler = handlers.get(method)
+        if handler is None:
+            raise RpcError(METHOD_NOT_FOUND, f"Unknown method {method!r}")
+        response["result"] = handler(message.get("params"))
+    except RpcError as e:
+        response["error"] = _error(e.code, e.message)
+    except Exception as e:  # reported to the caller, the server keeps running
+        logger.exception("Error handling %s", method)
+        response["error"] = _error(INTERNAL_ERROR, f"{type(e).__name__}: {e}")
+    return response if request_id is not None else None
 
 
 def _error(code: int, message: str) -> dict[str, Any]:

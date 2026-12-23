@@ -161,9 +161,11 @@ class Workspace:
             self._set(key, text)
         return True
 
-    def remove(self, path: str | Path) -> None:
+    def remove(self, path: str | Path) -> bool:
         """Forget the text of a closed editor: the file on disk, if any, is
-        part of the model again."""
+        part of the model again. Returns whether the model changed, e.g. not
+        for a deleted path the model has nothing of."""
+        version = self.version
         key = normalize(path)
         try:
             text = Path(key).read_text(encoding="utf-8", errors="replace")
@@ -175,12 +177,16 @@ class Workspace:
             self.version += 1
         else:
             # A deleted directory: its files on disk are gone too
-            below = [p for p in self.files if p.startswith(key + os.sep)]
-            for path in below:
-                if not Path(path).exists():
-                    del self.files[path]
-            if below:
+            gone = [
+                p
+                for p in self.files
+                if p.startswith(key + os.sep) and not Path(p).exists()
+            ]
+            for path in gone:
+                del self.files[path]
+            if gone:
                 self.version += 1
+        return self.version != version
 
     def _is_nac(self, text: str) -> bool:
         if self.root_keys is None:

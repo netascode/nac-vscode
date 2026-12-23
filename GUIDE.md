@@ -213,6 +213,21 @@ The extension also lists the `!env` and `!vault` tags in Red Hat YAML's `yaml.cu
 
 The first time a workspace opens, files opened before the extension has started may still show Red Hat YAML's errors until they are edited. The extension remembers its root keys for the next start.
 
+## In the browser
+
+In [vscode.dev](https://vscode.dev), [github.dev](https://github.dev) and the GitLab Web IDE, extensions run in a web worker of the browser: there is no Node.js, no program can run, and the files aren't on a disk. The extension runs there with what the browser has:
+
+- **nac-validate** is the bundled one, on WebAssembly ([Pyodide](https://pyodide.org)) in a worker of its own. The first start downloads its runtime and the bundled packages, about 17 MB (less where the server compresses them), which the browser usually caches. Checks take about twice as long as with CPython; small edits are as fast. uv, Python, `nac.server.command` and `nac.server.webAssembly` don't apply.
+- **The files** are read from the workspace into memory when a project starts, and kept up to date as they change: its `.tf`, `.tofu`, `.yaml`, `.yml`, `.tftpl` and `.py` files, up to 10,000 files and 50 MB per workspace folder, without `.git`, `node_modules` and `.terraform`. A schema or rules set with `nac.schemaPath` or `nac.rulesPaths`, and local modules, may be elsewhere in the workspace.
+- **The schema** is found as on the desktop: `nac.schemaPath`, a local module, nac-validate's `.schema.yaml`, `nac/bundles` and `nac/overrides.yaml`. For a module of the Terraform Registry, which browsers can't read, it comes from the module's GitHub repository: the registry requires the repository of `<namespace>/<name>/<provider>` to be `<namespace>/terraform-<provider>-<name>`, with a tag `v<version>` for each version. An exact version needs only that tag. A version range, and the nearest higher release for a version without a schema (`nac.schema.nearest`), list the tags with the GitHub API, which allows 60 requests an hour without signing in; when it refuses, the schema of the `main` branch is used. Downloaded schemas are kept for the session. As on the desktop before `terraform init`, the module's rules are not used.
+- **Rules** of the repository run as on the desktop, in a trusted workspace with `nac.rules.enabled`, in the browser's WebAssembly sandbox.
+
+These don't run in the browser; the status bar tooltip and the Network as Code view say so:
+
+- **Rendering templates** and **device previews**: the utils provider is a program. Templates are still checked: their directives, their YAML against the schema, and completion and hover in expressions.
+- **The `nac-validate` task**, and `terraform init` or `tofu init`: no terminal, no programs.
+- **Documentation links** in hover and the Network as Code view: the site of the data model documentation doesn't allow other sites to read its index (CORS), so the browser can't.
+
 ## Security
 
 Some features run code from the workspace, so they only run in a trusted workspace ([Workspace Trust](https://code.visualstudio.com/docs/editing/workspaces/workspace-trust)):

@@ -213,8 +213,10 @@ class Server:
         """Set the text of a file; returns whether it is part of the model."""
         return {"inModel": self._workspace().update(params["path"], params["text"])}
 
-    def workspace_remove(self, params: dict[str, Any]) -> None:
-        self._workspace().remove(params["path"])
+    def workspace_remove(self, params: dict[str, Any]) -> dict[str, Any]:
+        """Forget a file, or the files of a deleted directory; returns whether
+        the model changed."""
+        return {"changed": self._workspace().remove(params["path"])}
 
     def workspace_validate(self, params: dict[str, Any] | None) -> dict[str, Any]:
         params = params or {}

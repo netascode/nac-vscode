@@ -4,10 +4,10 @@
 // The module calls of a Terraform or OpenTofu project: their source, version
 // and data and template paths, read from the `.tf` and `.tofu` files of its root.
 
-import { readdirSync, readFileSync } from "node:fs";
 import * as path from "node:path";
 
-import { compareVersions } from "./launch";
+import { fileSystem } from "./fs";
+import { compareVersions } from "./versions";
 
 export interface ModuleCall {
   name: string;
@@ -44,14 +44,16 @@ function terraformTexts(dir: string | undefined): string[] {
   }
   let names: string[];
   try {
-    names = readdirSync(dir).filter((name) => name.endsWith(".tf") || name.endsWith(".tofu"));
+    names = fileSystem()
+      .readdir(dir)
+      .filter((name) => name.endsWith(".tf") || name.endsWith(".tofu"));
   } catch {
     return [];
   }
   const texts: string[] = [];
   for (const name of names.sort()) {
     try {
-      texts.push(readFileSync(path.join(dir, name), "utf-8"));
+      texts.push(fileSystem().readFile(path.join(dir, name)));
     } catch {}
   }
   return texts;

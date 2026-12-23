@@ -13,6 +13,7 @@ import * as vscode from "vscode";
 
 import { checkedBySchema } from "../server/files";
 import { isInside } from "../server/projects";
+import { toPath } from "./uris";
 
 const EXTENSION = "redhat.vscode-yaml";
 const SCHEME = "nac";
@@ -85,10 +86,10 @@ export class RedHatYaml {
       return false;
     }
     const document = vscode.workspace.textDocuments.find((d) => d.uri.toString() === resource);
-    if (document?.uri.scheme !== "file") {
+    const file = toPath(document?.uri);
+    if (!document || file === undefined) {
       return false;
     }
-    const file = document.uri.fsPath;
     const project = this.projects.find((p) => p.root === file || isInside(file, p.root));
     return project !== undefined && checkedBySchema(document.getText(), project.rootKeys);
   }

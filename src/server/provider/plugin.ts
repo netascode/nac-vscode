@@ -16,7 +16,9 @@ import * as grpc from "@grpc/grpc-js";
 import * as loader from "@grpc/proto-loader";
 
 import { extensionRoot } from "../root";
-import { type CtyType, type DynamicValue, decodeResult } from "./cty";
+import { type CtyType, type DynamicValue, decodeResult, FunctionError } from "./cty";
+
+export { FunctionError };
 
 /** Terraform's go-plugin handshake, the same for OpenTofu. */
 const MAGIC_COOKIE = { TF_PLUGIN_MAGIC_COOKIE: "d602bf8f470bc67ca7faa0386276bbdd4330efaf76d1a219cb4d6991ca9872b2" };
@@ -26,9 +28,6 @@ export interface FunctionSignature {
   returnType: CtyType;
   summary: string;
 }
-
-/** An error of the function, as the provider reports it. */
-export class FunctionError extends Error {}
 
 /** The provider could not be started, or stopped. */
 export class ProviderError extends Error {}

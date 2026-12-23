@@ -6,7 +6,7 @@
 // errors it names a file of.
 
 import * as vscode from "vscode";
-import type { LanguageClient } from "vscode-languageclient/node";
+import type { BaseLanguageClient as LanguageClient } from "vscode-languageclient";
 
 import { cliCommand } from "../server/cli";
 import { findExecutable } from "../server/launch";
@@ -35,6 +35,8 @@ export interface TaskServer {
 }
 
 export class NacTasks implements vscode.TaskProvider {
+  readonly type = TASK_TYPE;
+
   constructor(
     private readonly servers: () => TaskServer[],
     private readonly activePython: (root: string) => Promise<string | undefined>,

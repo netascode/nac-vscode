@@ -4,16 +4,12 @@
 // The language server: YAML text and cursor paths here, the schema and
 // validation in the Python process.
 
-import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
 import * as path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   CodeActionKind,
   type CodeLens,
   CodeLensRefreshRequest,
   type CompletionItem,
-  createConnection,
   type Diagnostic,
   type DocumentSymbol,
   FileChangeType,
@@ -22,7 +18,6 @@ import {
   type InlayHint,
   type Location,
   MarkupKind,
-  ProposedFeatures,
   type Range,
   ResponseError,
   type SemanticTokens,
@@ -32,11 +27,11 @@ import {
   TextDocuments,
   type TextEdit,
   type WorkspaceSymbol,
-} from "vscode-languageserver/node";
+} from "vscode-languageserver";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { approximateNote, downloadedLabel, relaxed } from "./approximate";
 import { contextAt, type DataPath, nodeAt } from "./cursor";
-import { Docs, type DocsSource } from "./docs";
+import { Docs, type DocsSource } from "./docs-index";
 import { defaultHintText, defaultsHover, effectiveDocument, effectiveHover, startsWith } from "./effective";
 import {
   hoverText,
@@ -51,31 +46,21 @@ import {
 } from "./features";
 import { comparablePath, dataPaths, NacFiles } from "./files";
 import { codeActions, renameEdit, scalarAt } from "./fixes";
-
-import {
-  candidates,
-  compatibleReleases,
-  editorReleases,
-  findPin,
-  isCompatible,
-  MIN_NAC_VALIDATE,
-  type Pin,
-  readManifest,
-  type WebAssemblyMode,
-} from "./launch";
+import { fileSystem } from "./fs";
+import { serverHost } from "./host";
+import type { WebAssemblyMode } from "./launch";
 import { documentSymbols, matchesQuery, type NamedItem, namedItems } from "./outline";
 import { changedModules } from "./project";
 import { NOT_INSTALLED, nacModuleCalls, noSchemaMessage } from "./projects";
-import { findProvider } from "./provider/locate";
-import { Provider } from "./provider/plugin";
+import type { Provider } from "./provider/plugin";
 import {
   type FileRange,
   LaunchError,
+  type PythonConnection,
   type PythonDiagnostic,
   type InitializeResult as PythonInitializeResult,
-  PythonServer,
   type References,
-} from "./python";
+} from "./python-api";
 import type { DownloadedModule, ModuleWithoutSchema } from "./registry";
 import {
   failureDiagnostic,
@@ -85,10 +70,17 @@ import {
   renderDiagnostic,
   renderForTemplate,
 } from "./render";
-import { extensionRoot } from "./root";
 import { callAt, expressionAt, maskTemplate, memberAt, setNames } from "./template";
 import { isLocalSource, moduleCalls } from "./terraform";
-import { WindowsPaths, windowsDrives } from "./wasm/paths";
+import {
+  compatibleReleases,
+  editorReleases,
+  findPin,
+  isCompatible,
+  MIN_NAC_VALIDATE,
+  type Pin,
+  readManifest,
+} from "./versions";
 
 export interface InitializationOptions {
   /** Command starting `nac-vscode serve`; see launch.ts for the default order. */
@@ -150,11 +142,11 @@ function fallback(rootPath: string | undefined): Fallback | undefined {
     if (rootPath && isLocalSource(call.source)) {
       const dir = path.resolve(rootPath, call.source);
       const schema = path.join(dir, "nac", "schema.yaml");
-      if (existsSync(schema)) {
+      if (fileSystem().exists(schema)) {
         const label = `module ${call.source} (local path)`;
         return {
           schema,
-          rules: [path.join(dir, "nac", "rules")].filter((r) => existsSync(r)),
+          rules: [path.join(dir, "nac", "rules")].filter((r) => fileSystem().exists(r)),
           label,
           pin: readManifest(path.join(dir, "nac", "manifest.yaml"), call.source),
         };
@@ -215,9 +207,10 @@ export interface Status {
   problem?: "launch" | "init" | "schema" | "other";
 }
 
-const connection = createConnection(ProposedFeatures.all);
+const host = serverHost();
+const connection = host.connection;
 const documents = new TextDocuments(TextDocument);
-let python: PythonServer | undefined;
+let python: PythonConnection | undefined;
 let files = new NacFiles(undefined, [], undefined, []);
 let ready: Promise<boolean> = Promise.resolve(false);
 let options: InitializationOptions = {};
@@ -253,7 +246,7 @@ connection.onInitialize((params): InitializeResult => {
   // Watch YAML files on disk (registered by the client), see onDidChangeWatchedFiles
   options = (params.initializationOptions as InitializationOptions) ?? {};
   const root = params.workspaceFolders?.[0]?.uri ?? params.rootUri ?? undefined;
-  const rootPath = options.rootPath ?? (root ? fileURLToPath(root) : undefined);
+  const rootPath = options.rootPath ?? (root ? host.uris.toPath(root) : undefined);
   rootDirectory = rootPath;
   ready = start(rootPath);
   inlayHintRefresh = params.capabilities.workspace?.inlayHint?.refreshSupport === true;
@@ -288,7 +281,8 @@ function status(value: Status): void {
 async function start(rootPath: string | undefined): Promise<boolean> {
   // Set again once a schema is loaded
   approximateSchema = false;
-  const extensionPath = options.extensionPath ?? extensionRoot();
+  host.prepare?.(options);
+  const extensionPath = options.extensionPath ?? host.extensionPath();
   const installed = findPin(rootPath);
   // Not installed yet: the module's schema, if it is local or downloaded
   const backup = installed || options.schemaPath ? undefined : fallback(rootPath);
@@ -325,22 +319,17 @@ async function start(rootPath: string | undefined): Promise<boolean> {
     notes,
   };
   status({ state: "starting", text: "NAC: starting", tooltip: "Starting nac-validate" });
-  for (const candidate of candidates({
+  for (const candidate of host.python.candidates({
     extensionPath,
     serverCommand: options.serverCommand,
     pin,
     activePython: options.pythonPath,
     webAssembly: options.webAssembly,
   })) {
-    connection.console.log(`Starting nac-validate: ${candidate.label} (${candidate.command.join(" ")})`);
-    const paths = candidate.webAssembly && process.platform === "win32" ? new WindowsPaths(windowsDrives()) : undefined;
-    const server = new PythonServer(
-      candidate.command,
-      rootPath,
-      candidate.env,
-      (m) => connection.console.log(m),
-      paths,
+    connection.console.log(
+      `Starting nac-validate: ${candidate.label}${candidate.command.length ? ` (${candidate.command.join(" ")})` : ""}`,
     );
+    const server = host.python.start(candidate, rootPath, (m) => connection.console.log(m));
     let result: PythonInitializeResult;
     try {
       result = await server.initialize(
@@ -401,7 +390,7 @@ async function start(rootPath: string | undefined): Promise<boolean> {
     if (rootPath) {
       notes.push(...changedModules(rootPath));
     }
-    if (candidate.webAssembly && options.webAssembly !== "always") {
+    if (candidate.webAssembly && options.webAssembly !== "always" && !host.browser) {
       notes.push(
         "nac-validate runs on WebAssembly, as there's no uv and no Python 3.11 or later: install uv for faster checks, and the nac-validate version the module was tested with",
       );
@@ -409,7 +398,11 @@ async function start(rootPath: string | undefined): Promise<boolean> {
     const usesBackup = backup !== undefined && result.schema.origin === backup.label;
     approximateSchema = usesBackup && backup.requested !== undefined;
     if (usesBackup && options.downloadedModule) {
-      notes.push("The module is not installed: run terraform init (or tofu init) for its rules");
+      notes.push(
+        host.browser
+          ? "The module is not installed, so its rules are not used: they run where terraform init (or tofu init) installed it, on the desktop"
+          : "The module is not installed: run terraform init (or tofu init) for its rules",
+      );
     }
     const note = approximateSchema && options.downloadedModule ? approximateNote(options.downloadedModule) : undefined;
     if (note) {
@@ -481,6 +474,9 @@ async function start(rootPath: string | undefined): Promise<boolean> {
 
 /** Finds the utils provider to render templates with, and describes it for the status bar. */
 function renderStatus(rootPath: string | undefined): string {
+  if (!host.renderer) {
+    return `Rendering templates: ${host.noRender ?? "not available"}`;
+  }
   if (options.render === false) {
     return "Rendering templates: off (nac.render.enabled)";
   }
@@ -494,7 +490,7 @@ function renderStatus(rootPath: string | undefined): string {
       label: `utils provider ${options.renderProvider} (nac.render.providerPath)`,
     };
   } else {
-    const installed = findProvider(rootPath);
+    const installed = host.renderer.find(rootPath);
     if (installed) {
       renderBinary = { path: installed.binary, label: `utils provider ${installed.version} from ${installed.host}` };
     }
@@ -514,7 +510,7 @@ function renderStatus(rootPath: string | undefined): string {
 
 // The provider the client downloaded, as none is installed
 connection.onNotification("nac/provider", async (downloaded: { binary?: string; version?: string; error?: string }) => {
-  if (!(await ready) || renderBinary || options.render === false || options.trusted === false) {
+  if (!(await ready) || !host.renderer || renderBinary || options.render === false || options.trusted === false) {
     return;
   }
   if (downloaded.binary) {
@@ -554,12 +550,13 @@ function updateRenderStatus(): void {
  * until the server restarts; the status says why.
  */
 function provider(): Promise<Provider | undefined> {
-  if (!renderBinary || renderProblem) {
+  const programs = host.renderer;
+  if (!programs || !renderBinary || renderProblem) {
     return Promise.resolve(undefined);
   }
   if (!renderer) {
     const binary = renderBinary;
-    renderer = Provider.start(binary.path).catch((error: Error) => {
+    renderer = programs.start(binary.path).catch((error: Error) => {
       connection.console.error(`Cannot start the ${binary.label}: ${error.message}`);
       renderProblem = `cannot start the ${binary.label}`;
       updateRenderStatus();
@@ -590,15 +587,15 @@ function provider(): Promise<Provider | undefined> {
  * if it can't be rendered.
  */
 async function renderTemplate(
-  server: PythonServer,
+  server: PythonConnection,
   document: TextDocument,
 ): Promise<{ errors: Diagnostic[]; checked?: Diagnostic[] } | undefined> {
   const utils = await provider();
-  if (!utils || !document.uri.startsWith("file:")) {
+  if (!utils || !host.uris.handles(document.uri)) {
     return undefined;
   }
   const inputs = await server.request<RenderInputs>("render/inputs", {
-    path: fileURLToPath(document.uri),
+    path: host.uris.toPath(document.uri),
     openTemplates: openTemplates(),
   });
   if (!inputs.devices.length) {
@@ -635,8 +632,8 @@ function openTemplates(): Record<string, string> {
   return Object.fromEntries(
     documents
       .all()
-      .filter((d) => isTemplate(d) && d.uri.startsWith("file:"))
-      .map((d) => [fileURLToPath(d.uri), d.getText()]),
+      .filter((d) => isTemplate(d) && host.uris.handles(d.uri))
+      .map((d) => [host.uris.toPath(d.uri), d.getText()]),
   );
 }
 
@@ -647,8 +644,8 @@ connection.onRequest("nac/devices", async (params: { uri?: string }) => {
   }
   const all = await python.request<RenderInputs>("render/inputs", { openTemplates: {} });
   const forTemplate =
-    params.uri?.startsWith("file:") && params.uri.endsWith(".tftpl")
-      ? (await python.request<RenderInputs>("render/inputs", { path: fileURLToPath(params.uri), openTemplates: {} }))
+    params.uri !== undefined && host.uris.handles(params.uri) && params.uri.endsWith(".tftpl")
+      ? (await python.request<RenderInputs>("render/inputs", { path: host.uris.toPath(params.uri), openTemplates: {} }))
           .devices
       : [];
   return { devices: all.devices, forTemplate };
@@ -753,7 +750,7 @@ connection.onRequest(
       const node = nodeAt(text, document.offsetAt(params.position));
       dataPath = node?.path ?? contextAt(text, params.position.line, params.position.character)?.path;
     }
-    const effective = dataPath?.length ? await server.workspaceEffective(fileURLToPath(params.uri), dataPath) : null;
+    const effective = dataPath?.length ? await server.workspaceEffective(host.uris.toPath(params.uri), dataPath) : null;
     return effective && dataPath ? { text: effectiveDocument(effective, rootDirectory), dataPath } : null;
   },
 );
@@ -781,7 +778,7 @@ async function semanticTokens(uri: string): Promise<SemanticTokens> {
   if (!sent.has(uri)) {
     return { data: [] };
   }
-  const { ranges } = await server.workspaceReferenceRanges(fileURLToPath(uri));
+  const { ranges } = await server.workspaceReferenceRanges(host.uris.toPath(uri));
   const builder = new SemanticTokensBuilder();
   for (const range of ranges) {
     builder.push(range.line, range.character, range.length, 0, 0);
@@ -814,7 +811,7 @@ async function codeLenses(uri: string): Promise<CodeLens[]> {
   const top = { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } };
   if (isTemplate(document)) {
     const { devices } = await server.request<RenderInputs>("render/inputs", {
-      path: fileURLToPath(uri),
+      path: host.uris.toPath(uri),
       openTemplates: {},
     });
     const title = devices.length
@@ -837,7 +834,7 @@ async function codeLenses(uri: string): Promise<CodeLens[]> {
   const items = await server.request<{
     targets: { dataPath: DataPath; line: number; kind: string }[];
     devices: { name: string; line: number }[];
-  }>("workspace/lenses", { path: fileURLToPath(uri) });
+  }>("workspace/lenses", { path: host.uris.toPath(uri) });
   const at = (line: number) => ({ start: { line, character: 0 }, end: { line, character: 0 } });
   const lenses: CodeLens[] = items.targets.map((t) => ({
     range: at(t.line),
@@ -860,7 +857,7 @@ async function resolveLens(lens: CodeLens): Promise<CodeLens> {
   if (!data || !python) {
     return lens;
   }
-  const found = await python.referencesAt(fileURLToPath(data.uri), data.dataPath);
+  const found = await python.referencesAt(host.uris.toPath(data.uri), data.dataPath);
   const usages = locations(found?.usages ?? []);
   return {
     ...lens,
@@ -885,7 +882,7 @@ async function defaultHints(uri: string, range: Range): Promise<InlayHint[]> {
   if (!sent.has(uri)) {
     return [];
   }
-  const { hints } = await server.workspaceDefaultHints(fileURLToPath(uri));
+  const { hints } = await server.workspaceDefaultHints(host.uris.toPath(uri));
   const lines = document.getText().split(/\r?\n/);
   return hints
     .filter((h) => h.line >= range.start.line && h.line <= range.end.line && h.line < lines.length)
@@ -919,7 +916,7 @@ async function mergedHover(uri: string, position: { line: number; character: num
   if (!node?.path.length) {
     return [];
   }
-  const file = fileURLToPath(uri);
+  const file = host.uris.toPath(uri);
   const [effective, { hints }] = await Promise.all([
     server.workspaceEffective(file, node.path, false),
     server.workspaceDefaultHints(file),
@@ -960,19 +957,19 @@ connection.onRequest("nac/render", async (params: { device: string }): Promise<R
 });
 
 /** The document, if it is a NAC file and the Python server runs. */
-async function nacDocument(uri: string): Promise<[TextDocument, PythonServer] | undefined> {
+async function nacDocument(uri: string): Promise<[TextDocument, PythonConnection] | undefined> {
   if (!(await ready)) {
     return undefined;
   }
   const document = documents.get(uri);
-  if (!python || !document?.uri.startsWith("file:")) {
+  if (!python || !document || !host.uris.handles(document.uri)) {
     return undefined;
   }
   if (isTemplate(document)) {
     // Without a template root, still checked for directives and YAML
     return [document, python];
   }
-  return files.isNac(fileURLToPath(document.uri), document.getText()) ? [document, python] : undefined;
+  return files.isNac(host.uris.toPath(document.uri), document.getText()) ? [document, python] : undefined;
 }
 
 // Open documents are sent to Python after a pause. Files of the model are
@@ -1011,9 +1008,9 @@ async function closed(document: TextDocument): Promise<void> {
   if (!(await ready) || !python) {
     return;
   }
-  if (sent.delete(document.uri) && document.uri.startsWith("file:")) {
+  if (sent.delete(document.uri) && host.uris.handles(document.uri)) {
     // The file on disk is part of the model again
-    await python.workspaceRemove(fileURLToPath(document.uri)).catch(() => null);
+    await python.workspaceRemove(host.uris.toPath(document.uri)).catch(() => null);
     scheduleFlush(0);
   } else {
     connection.sendDiagnostics({ uri: document.uri, diagnostics: [] });
@@ -1057,9 +1054,9 @@ async function flush(): Promise<void> {
 }
 
 /** Sends a document to Python if it belongs to the model, else validates it alone. */
-async function send(server: PythonServer, document: TextDocument): Promise<void> {
+async function send(server: PythonConnection, document: TextDocument): Promise<void> {
   const current = documents.get(document.uri);
-  if (!current?.uri.startsWith("file:")) {
+  if (!current || !host.uris.handles(current.uri)) {
     return;
   }
   if (isTemplate(current)) {
@@ -1067,7 +1064,7 @@ async function send(server: PythonServer, document: TextDocument): Promise<void>
     schedule(current, 0);
     return;
   }
-  const file = fileURLToPath(current.uri);
+  const file = host.uris.toPath(current.uri);
   if (workspace) {
     try {
       const { inModel } = await server.workspaceUpdate(file, current.getText());
@@ -1087,7 +1084,7 @@ async function send(server: PythonServer, document: TextDocument): Promise<void>
 }
 
 /** Sends a document whose update is still pending, e.g. before finding references in it. */
-async function sendNow(server: PythonServer, uri: string): Promise<void> {
+async function sendNow(server: PythonConnection, uri: string): Promise<void> {
   const document = pending.get(uri);
   if (document) {
     pending.delete(uri);
@@ -1095,7 +1092,7 @@ async function sendNow(server: PythonServer, uri: string): Promise<void> {
   }
 }
 
-async function validateWorkspace(server: PythonServer): Promise<void> {
+async function validateWorkspace(server: PythonConnection): Promise<void> {
   let result: { files: Record<string, PythonDiagnostic[]> };
   try {
     result = await server.workspaceValidate(options.rules ?? false);
@@ -1126,11 +1123,11 @@ async function validateWorkspace(server: PythonServer): Promise<void> {
 function uriOf(file: string): string {
   const key = comparablePath(file);
   for (const document of documents.all()) {
-    if (document.uri.startsWith("file:") && comparablePath(fileURLToPath(document.uri)) === key) {
+    if (host.uris.handles(document.uri) && comparablePath(host.uris.toPath(document.uri)) === key) {
       return document.uri;
     }
   }
-  return pathToFileURL(file).href;
+  return host.uris.toUri(file);
 }
 
 function lspDiagnostic(diagnostic: PythonDiagnostic): Diagnostic {
@@ -1145,26 +1142,57 @@ function lspDiagnostic(diagnostic: PythonDiagnostic): Diagnostic {
 }
 
 connection.onDidChangeWatchedFiles(async (params) => {
-  if (!(await ready) || !python || !workspace) {
+  if (!(await ready) || !python) {
     return;
   }
+  // The client watches the deletes of every path, for a deleted folder (its
+  // path matches no file pattern): one the model had nothing of, e.g. another
+  // file than data, needs no validation
+  let changed = false;
   for (const change of params.changes) {
-    // The text of an open document wins over the file on disk
-    if (!change.uri.startsWith("file:") || documents.get(change.uri)) {
+    if (!host.uris.handles(change.uri)) {
       continue;
     }
-    const file = fileURLToPath(change.uri);
+    const file = host.uris.toPath(change.uri);
+    const deleted = change.type === FileChangeType.Deleted;
+    // A host with copies (the browser) watches every path: of what changed, the
+    // data files and templates; any path that is deleted, e.g. a folder
+    if (host.copies && !deleted && !/\.(ya?ml|tftpl)$/i.test(file)) {
+      continue;
+    }
     try {
-      if (change.type === FileChangeType.Deleted) {
-        await python.workspaceRemove(file);
+      // A host with its own copy of the files (the browser) takes every
+      // change, also of open documents and templates: Python reads the
+      // copy, e.g. a file again once its editor closes
+      let text: string | undefined;
+      if (host.copies) {
+        changed = true;
+        if (deleted) {
+          host.removed?.(file);
+        } else {
+          text = await host.readFile(file);
+        }
+      }
+      // The text of an open document wins over the file on disk; templates
+      // (which only a host with copies watches) aren't data
+      if (!workspace || documents.get(change.uri) || (host.copies && /\.tftpl$/i.test(file))) {
+        changed = true;
+        continue;
+      }
+      if (deleted) {
+        changed = (await python.workspaceRemove(file))?.changed !== false || changed;
       } else {
-        await python.workspaceUpdate(file, await readFile(file, "utf-8"));
+        changed = true;
+        await python.workspaceUpdate(file, text ?? (await host.readFile(file)));
       }
     } catch (error) {
+      changed = true;
       connection.console.error(`Update of ${change.uri} failed: ${(error as Error).message}`);
     }
   }
-  scheduleFlush(options.debounceMs ?? 250);
+  if (workspace && changed) {
+    scheduleFlush(options.debounceMs ?? 250);
+  }
 });
 
 /** Validates a NAC file outside the model on its own. */
@@ -1194,7 +1222,7 @@ async function validate(uri: string, version: number): Promise<void> {
     const template = isTemplate(document);
     const result = template
       ? await server.templateValidate(document.getText())
-      : await server.validate(fileURLToPath(uri), document.getText(), options.rules ?? false);
+      : await server.validate(host.uris.toPath(uri), document.getText(), options.rules ?? false);
     // Rendered with the utils provider: errors of the expressions. With
     // unbalanced directives, the template doesn't parse, and the provider
     // only repeats that error, which the check before rendering has
@@ -1239,7 +1267,7 @@ async function references(uri: string, position: { line: number; character: numb
     return null;
   }
   const node = nodeAt(document.getText(), document.offsetAt(position));
-  return node ? server.referencesAt(fileURLToPath(uri), node.path) : null;
+  return node ? server.referencesAt(host.uris.toPath(uri), node.path) : null;
 }
 
 connection.onCodeAction(async (params) => {
@@ -1276,7 +1304,7 @@ async function nameAt(uri: string, position: { line: number; character: number }
 
 async function prepareRename(uri: string, position: { line: number; character: number }) {
   const at = await nameAt(uri, position);
-  const result = at ? await at.server.referencesOccurrences(fileURLToPath(uri), at.path) : null;
+  const result = at ? await at.server.referencesOccurrences(host.uris.toPath(uri), at.path) : null;
   if (!at || !result) {
     throw new ResponseError(0, "Only names of items that are referenced by name can be renamed");
   }
@@ -1292,7 +1320,7 @@ async function prepareRename(uri: string, position: { line: number; character: n
 /** Renames a name in its definitions and usages, in every file of the data. */
 async function rename(uri: string, position: { line: number; character: number }, newName: string) {
   const at = await nameAt(uri, position);
-  const result = at ? await at.server.referencesOccurrences(fileURLToPath(uri), at.path, newName) : null;
+  const result = at ? await at.server.referencesOccurrences(host.uris.toPath(uri), at.path, newName) : null;
   if (!at || !result) {
     throw new ResponseError(0, "Only names of items that are referenced by name can be renamed");
   }
@@ -1303,7 +1331,7 @@ async function rename(uri: string, position: { line: number; character: number }
   for (const occurrence of result.occurrences) {
     const target = uriOf(occurrence.path);
     const document =
-      documents.get(target) ?? TextDocument.create(target, "yaml", 0, await readFile(occurrence.path, "utf-8"));
+      documents.get(target) ?? TextDocument.create(target, "yaml", 0, await host.readFile(occurrence.path));
     const edit = renameEdit(document, occurrence.dataPath, result.name, newName);
     if (!edit) {
       throw new ResponseError(
@@ -1389,7 +1417,7 @@ async function completion(uri: string, position: { line: number; character: numb
 
 /** Completion inside `${ }` or `%{ }` of a template. */
 async function expressionCompletion(
-  server: PythonServer,
+  server: PythonConnection,
   document: TextDocument,
   before: string,
   position: { line: number; character: number },
@@ -1407,7 +1435,7 @@ async function expressionCompletion(
   const dotRange = dot
     ? { start: { line: position.line, character: range.start.character - dot[0].length }, end: position }
     : undefined;
-  const context = await server.templateContext(fileURLToPath(document.uri));
+  const context = await server.templateContext(host.uris.toPath(document.uri));
   if (member.kind === "name") {
     return nameItems(context, range, setNames(document.getText(), document.offsetAt(position)));
   }
@@ -1477,7 +1505,7 @@ async function hover(uri: string, position: { line: number; character: number })
     while (start > 0 && /[\w-]/.test(raw[start - 1])) start--;
     while (end < raw.length && /[\w-]/.test(raw[end])) end++;
     const sets = setNames(raw, start);
-    const value = nameHover(raw.slice(start, end), await server.templateContext(fileURLToPath(uri)), sets);
+    const value = nameHover(raw.slice(start, end), await server.templateContext(host.uris.toPath(uri)), sets);
     return value
       ? {
           contents: { kind: MarkupKind.Markdown, value },
@@ -1540,8 +1568,8 @@ async function workspaceSymbols(query: string): Promise<WorkspaceSymbol[]> {
   } else {
     paths = documents
       .all()
-      .filter((d) => d.uri.startsWith("file:") && !isTemplate(d) && files.isNac(fileURLToPath(d.uri), d.getText()))
-      .map((d) => fileURLToPath(d.uri));
+      .filter((d) => host.uris.handles(d.uri) && !isTemplate(d) && files.isNac(host.uris.toPath(d.uri), d.getText()))
+      .map((d) => host.uris.toPath(d.uri));
   }
   const result: WorkspaceSymbol[] = [];
   const seen = new Set<string>();
@@ -1550,7 +1578,7 @@ async function workspaceSymbols(query: string): Promise<WorkspaceSymbol[]> {
     seen.add(file);
     let text = documents.get(uri)?.getText();
     if (text === undefined) {
-      text = await readFile(file, "utf-8").catch(() => undefined);
+      text = await host.readFile(file).catch(() => undefined);
     }
     if (text === undefined) {
       continue;

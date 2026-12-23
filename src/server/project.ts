@@ -6,13 +6,13 @@
 // provider. The client restarts the server when this changes, e.g. after
 // terraform init (or tofu init) or an edit of a .tf file.
 
-import { readdirSync, readFileSync } from "node:fs";
 import * as path from "node:path";
 
 import { dataPaths } from "./files";
-import { installedModules, terraformDataDir } from "./launch";
+import { fileSystem } from "./fs";
 import { findProvider, lockedProvider } from "./provider/locate";
 import { isLocalSource, moduleCalls, providerConstraints } from "./terraform";
+import { installedModules, terraformDataDir } from "./versions";
 
 /**
  * The state of the project the server depends on, as a string to compare:
@@ -21,7 +21,7 @@ import { isLocalSource, moduleCalls, providerConstraints } from "./terraform";
 export function projectState(root: string, env: NodeJS.ProcessEnv = process.env): string {
   let modules: string | undefined;
   try {
-    modules = readFileSync(path.join(terraformDataDir(root, env), "modules", "modules.json"), "utf-8");
+    modules = fileSystem().readFile(path.join(terraformDataDir(root, env), "modules", "modules.json"));
   } catch {
     modules = undefined;
   }
@@ -43,9 +43,7 @@ export function initPending(root: string, env: NodeJS.ProcessEnv = process.env):
   if (!moduleCalls(root).length) {
     return false;
   }
-  try {
-    readFileSync(path.join(terraformDataDir(root, env), "modules", "modules.json"));
-  } catch {
+  if (!fileSystem().exists(path.join(terraformDataDir(root, env), "modules", "modules.json"))) {
     return true;
   }
   return !findProvider(root, env);
@@ -60,9 +58,7 @@ export function initRunning(root: string, env: NodeJS.ProcessEnv = process.env):
   if (!moduleCalls(root).length) {
     return false;
   }
-  try {
-    readFileSync(path.join(terraformDataDir(root, env), "modules", "modules.json"));
-  } catch {
+  if (!fileSystem().exists(path.join(terraformDataDir(root, env), "modules", "modules.json"))) {
     return false;
   }
   return !findProvider(root, env) || !lockedProvider(root);
@@ -99,13 +95,13 @@ export function projectWatches(
 export function initCommand(root: string, which: (name: string) => string | undefined): string {
   let names: string[] = [];
   try {
-    names = readdirSync(root);
+    names = fileSystem().readdir(root);
   } catch {
     // no directory: terraform
   }
   let lock = "";
   try {
-    lock = readFileSync(path.join(root, ".terraform.lock.hcl"), "utf-8");
+    lock = fileSystem().readFile(path.join(root, ".terraform.lock.hcl"));
   } catch {
     // no lock file
   }

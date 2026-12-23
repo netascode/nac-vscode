@@ -4,12 +4,12 @@
 // Which directories of a workspace hold a Network as Code project. The
 // extension runs a server for each, and none in a workspace without one.
 
-import { existsSync } from "node:fs";
 import * as path from "node:path";
 
 import { globToRegExp } from "./files";
-import { findPin, installedModules } from "./launch";
+import { fileSystem } from "./fs";
 import { isLocalSource, type ModuleCall, moduleCalls, registryModule } from "./terraform";
+import { findPin, installedModules } from "./versions";
 
 export interface Project {
   /** The directory: the Terraform root module, or where nac-validate runs. */
@@ -35,7 +35,7 @@ export function isNacModuleCall(call: ModuleCall, dir: string): boolean {
   if (/github\.com[/:]netascode\//i.test(call.source)) {
     return true;
   }
-  return isLocalSource(call.source) && existsSync(path.join(dir, call.source, "nac", "schema.yaml"));
+  return isLocalSource(call.source) && fileSystem().exists(path.join(dir, call.source, "nac", "schema.yaml"));
 }
 
 /** The NAC module calls in the `.tf` and `.tofu` files of a directory. */
@@ -77,7 +77,7 @@ export function noSchemaMessage(
   const installed = installedModules(dir, env);
   const withoutSchema = calls.filter((call) => {
     const module = installed.find((m) => m.Key === call.name);
-    return module?.Dir !== undefined && !existsSync(path.join(dir, module.Dir, "nac", "schema.yaml"));
+    return module?.Dir !== undefined && !fileSystem().exists(path.join(dir, module.Dir, "nac", "schema.yaml"));
   });
   if (withoutSchema.length) {
     const names = withoutSchema
@@ -124,7 +124,7 @@ export function nacValidateRoot(file: string): string | undefined {
 
 /** Why a directory is a nac-validate project, if it has one of its files. */
 export function nacValidateReason(dir: string): string | undefined {
-  const found = NAC_VALIDATE_FILES.find((file) => existsSync(path.join(dir, file)));
+  const found = NAC_VALIDATE_FILES.find((file) => fileSystem().exists(path.join(dir, file)));
   return found ? found.split(path.sep).join("/") : undefined;
 }
 

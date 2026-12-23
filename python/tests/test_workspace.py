@@ -348,12 +348,16 @@ def test_deleted_directory(server: Server, project: Path) -> None:
     server.workspace_update(
         {"path": str(sub / "more.yaml"), "text": "nxos:\n  bogus: 1\n"}
     )
-    server.workspace_remove({"path": str(sub / "more.yaml")})
+    # Closed: the file on disk is part of the model again
+    assert server.workspace_remove({"path": str(sub / "more.yaml")})["changed"]
     assert "more.yaml" in problems(server)
     (sub / "more.yaml").unlink()
     sub.rmdir()
-    server.workspace_remove({"path": str(sub)})
+    assert server.workspace_remove({"path": str(sub)})["changed"]
     assert problems(server) == {}
+    # Deleted paths the model has nothing of, e.g. of other files
+    assert not server.workspace_remove({"path": str(sub)})["changed"]
+    assert not server.workspace_remove({"path": str(project / "README.md")})["changed"]
 
 
 SCOPED = """

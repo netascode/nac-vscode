@@ -12,9 +12,10 @@ import { type DownloadedModule, MAIN } from "./registry";
 /** The origin of a downloaded schema, for the status and the Projects view. */
 export function downloadedLabel(downloaded: DownloadedModule): string {
   const module = `${downloaded.module} ${downloaded.version}`;
+  const from = downloaded.from ?? "the registry";
   return downloaded.requested
-    ? `${module}, downloaded from the registry as ${downloaded.requested} has none`
-    : `${module}, downloaded from the registry`;
+    ? `${module}, downloaded from ${from} as ${downloaded.requested} has none`
+    : `${module}, downloaded from ${from}`;
 }
 
 /** The note in the status of a schema of another version, if it is one. */

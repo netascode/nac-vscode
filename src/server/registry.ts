@@ -19,11 +19,11 @@
 // older line may have one while the next line's first releases don't; each
 // check is kept like any version, so a release is checked once.
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 
-import { compareVersions } from "./launch";
+import { fileSystem } from "./fs";
 import { chooseVersion, type ModuleCall, registryModule } from "./terraform";
+import { compareVersions } from "./versions";
 
 export const REGISTRY = "https://registry.terraform.io/v1/modules";
 
@@ -68,6 +68,8 @@ export interface DownloadedModule {
    * `version` instead: it may differ from the data model of this version.
    */
   requested?: string;
+  /** Where it was downloaded from, if not the registry, e.g. `GitHub`. */
+  from?: string;
 }
 
 /** A module version without `nac/schema.yaml`: init wouldn't bring a schema either. */
@@ -90,6 +92,72 @@ export interface DownloadOptions {
   nearest?: boolean;
   /** The time, in milliseconds, for the age of the main branch's schema. */
   now?: () => number;
+  /** Where the versions and repository of a module are found; default the Terraform Registry. */
+  source?: ModuleSource;
+}
+
+/** Where a module's versions, and the GitHub repository and commit of a version, are found. */
+export interface ModuleSource {
+  /** Where the schemas are from, for messages, if not the registry. */
+  name?: string;
+  /**
+   * The versions of a module, e.g. `netascode/nac-nxos/nxos`. `exact` is the
+   * version the module call names, if it names one exactly: a source may
+   * then answer with it alone, without the network.
+   */
+  versions(get: Get, address: string, exact?: string): Promise<string[]>;
+  /** The GitHub repository (`owner/name`) and commit, tag or branch of a version. */
+  sourceOf(get: Get, address: string, version: string): Promise<{ repository: string; ref: string }>;
+}
+
+type Get = (url: string) => Promise<Response>;
+
+/** The Terraform Registry, which names each version's repository and commit. */
+export const registrySource: ModuleSource = {
+  async versions(get, address) {
+    const response = await get(`${REGISTRY}/${address}/versions`);
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+    const body = JSON.parse(await response.text());
+    return (body.modules?.[0]?.versions ?? []).map((v: { version: string }) => v.version);
+  },
+  sourceOf: (get, address, version) => sourceOf(get, address, version),
+};
+
+/** The GitHub API, for the tags of a repository, e.g. in the browser, where the registry can't be read. */
+export const GITHUB_API = "https://api.github.com/repos";
+
+/**
+ * GitHub, without the registry, which a browser can't read (it allows no
+ * other origin): a module of the public registry is the repository
+ * `<namespace>/terraform-<provider>-<name>`, and its versions are its tags
+ * `v<version>`. An exact version needs no listing; the others list the
+ * tags with the GitHub API, which allows a few requests an hour without a
+ * token.
+ */
+export const githubSource: ModuleSource = {
+  name: "GitHub",
+  async versions(get, address, exact) {
+    if (exact) {
+      return [exact];
+    }
+    const response = await get(`${GITHUB_API}/${githubRepository(address)}/tags?per_page=100`);
+    if (!response.ok) {
+      throw new Error(`GitHub API: HTTP ${response.status}${response.status === 403 ? " (rate limit)" : ""}`);
+    }
+    const tags = JSON.parse(await response.text()) as { name: string }[];
+    return tags.map((t) => t.name).flatMap((name) => (/^v\d/.test(name) ? [name.slice(1)] : []));
+  },
+  async sourceOf(_get, address, version) {
+    return { repository: githubRepository(address), ref: `v${version}` };
+  },
+};
+
+/** The GitHub repository of a module of the public registry: `netascode/nac-nxos/nxos` is `netascode/terraform-nxos-nac-nxos`. */
+export function githubRepository(address: string): string {
+  const [namespace, name, provider] = address.split("/");
+  return `${namespace}/terraform-${provider}-${name}`;
 }
 
 /**
@@ -105,12 +173,14 @@ export async function downloadModule(
   if (!module) {
     return undefined;
   }
+  const fs = fileSystem();
+  const source = options.source ?? registrySource;
   const address = `${module.namespace}/${module.name}/${module.provider}`;
   const kept = path.join(options.cacheDir, `${module.namespace}-${module.name}-${module.provider}`);
   const log = options.log ?? (() => undefined);
   const get = (url: string) => options.fetch(url, { signal: AbortSignal.timeout(options.timeoutMs ?? 15_000) });
   const nearest = options.nearest !== false;
-  const has = (version: string) => existsSync(path.join(kept, version, FILES[0]));
+  const has = (version: string) => fs.exists(path.join(kept, version, FILES[0]));
   // Next to the version directories, so a failed download still leaves nothing;
   // it holds the repository, for the main branch
   const noSchema = (version: string) => path.join(kept, `${version}.no-schema`);
@@ -119,6 +189,7 @@ export async function downloadModule(
     module: address,
     version,
     ...(requested ? { requested } : {}),
+    ...(source.name ? { from: source.name } : {}),
   });
   const withoutSchema = (version: string): ModuleWithoutSchema => ({ module: address, version, withoutSchema: true });
 
@@ -128,17 +199,12 @@ export async function downloadModule(
   if (exact && has(exact)) {
     return found(exact);
   }
-  if (exact && !nearest && existsSync(noSchema(exact))) {
+  if (exact && !nearest && fs.exists(noSchema(exact))) {
     return withoutSchema(exact);
   }
   let versions: string[];
   try {
-    const response = await get(`${REGISTRY}/${address}/versions`);
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`);
-    }
-    const body = JSON.parse(await response.text());
-    versions = (body.modules?.[0]?.versions ?? []).map((v: { version: string }) => v.version);
+    versions = await source.versions(get, address, exact);
   } catch (error) {
     // Offline: the versions kept, with or without a schema
     versions = keptVersions(kept);
@@ -157,18 +223,18 @@ export async function downloadModule(
     if (has(v)) {
       return true;
     }
-    if (existsSync(noSchema(v))) {
-      return { repository: readFileSync(noSchema(v), "utf-8").trim() || undefined };
+    if (fs.exists(noSchema(v))) {
+      return { repository: fs.readFile(noSchema(v)).trim() || undefined };
     }
     try {
-      const { repository, ref } = await sourceOf(get, address, v);
+      const { repository, ref } = await source.sourceOf(get, address, v);
       if (await fetchFiles(get, repository, ref, path.join(kept, v), false)) {
         log(`Downloaded the schema of ${address} ${v} from github.com/${repository}`);
         return true;
       }
       log(`${address} ${v} has no ${FILES[0]}`);
-      mkdirSync(kept, { recursive: true });
-      writeFileSync(noSchema(v), repository);
+      fs.mkdir(kept);
+      fs.writeFile(noSchema(v), repository);
       return { repository };
     } catch (error) {
       log(`Cannot download the schema of ${address} ${v}: ${(error as Error).message}`);
@@ -186,6 +252,14 @@ export async function downloadModule(
   if (!nearest) {
     return withoutSchema(version);
   }
+  // A source that gave the exact version alone lists them all now
+  if (exact && versions.length === 1 && versions[0] === exact && source !== registrySource) {
+    try {
+      versions = await source.versions(get, address);
+    } catch (error) {
+      log(`Cannot list the versions of ${address}: ${(error as Error).message}`);
+    }
+  }
   const release = await nearestRelease(versions, version, fetchVersion);
   if (release) {
     log(`${address} ${version} has no ${FILES[0]}: using the schema of ${release}, the nearest release with one`);
@@ -198,7 +272,7 @@ export async function downloadModule(
     return found(MAIN, version);
   }
   try {
-    const repository = result.repository ?? (await sourceOf(get, address, version)).repository;
+    const repository = result.repository ?? (await source.sourceOf(get, address, version)).repository;
     if (await fetchFiles(get, repository, MAIN, dir, true)) {
       log(`${address} ${version} has no ${FILES[0]}, nor has any release: using the schema of its ${MAIN} branch`);
       return found(MAIN, version);
@@ -213,21 +287,23 @@ export async function downloadModule(
 
 /** The versions kept, with a schema or known to have none (not the main branch). */
 function keptVersions(kept: string): string[] {
-  if (!existsSync(kept)) {
+  const fs = fileSystem();
+  if (!fs.exists(kept)) {
     return [];
   }
-  return readdirSync(kept).flatMap((name) => {
+  return fs.readdir(kept).flatMap((name) => {
     if (name.endsWith(".no-schema")) {
       return [name.slice(0, -".no-schema".length)];
     }
-    return name !== MAIN && !name.includes(".partial-") && existsSync(path.join(kept, name, FILES[0])) ? [name] : [];
+    return name !== MAIN && !name.includes(".partial-") && fs.exists(path.join(kept, name, FILES[0])) ? [name] : [];
   });
 }
 
 /** When the main branch's schema was fetched, in milliseconds. */
 function fetchedAt(dir: string): number {
+  const fs = fileSystem();
   const stamp = path.join(dir, FETCHED);
-  return statSync(existsSync(stamp) ? stamp : dir).mtimeMs;
+  return fs.stat(fs.exists(stamp) ? stamp : dir).mtimeMs;
 }
 
 /**
@@ -272,6 +348,7 @@ async function fetchFiles(
   dir: string,
   replace: boolean,
 ): Promise<boolean> {
+  const fs = fileSystem();
   const files: [string, string][] = [];
   const raw = `https://raw.githubusercontent.com/${repository}/${ref}`;
   for (const [index, file] of FILES.entries()) {
@@ -295,47 +372,43 @@ async function fetchFiles(
     files.push([file, text]);
   }
   const suffix = `.partial-${process.pid}`;
-  if (replace && existsSync(dir)) {
+  if (replace && fs.exists(dir)) {
     for (const file of FILES) {
       const target = path.join(dir, file);
       const text = files.find(([f]) => f === file)?.[1];
       if (text === undefined) {
         // No longer in the module
-        rmSync(target, { force: true });
+        fs.rm(target);
         continue;
       }
-      mkdirSync(path.dirname(target), { recursive: true });
-      writeFileSync(`${target}${suffix}`, text);
-      renameSync(`${target}${suffix}`, target);
+      fs.mkdir(path.dirname(target));
+      fs.writeFile(`${target}${suffix}`, text);
+      fs.rename(`${target}${suffix}`, target);
     }
-    writeFileSync(path.join(dir, FETCHED), "");
+    fs.writeFile(path.join(dir, FETCHED), "");
     return true;
   }
   const partial = `${dir}${suffix}`;
-  rmSync(partial, { recursive: true, force: true });
+  fs.rm(partial);
   for (const [file, text] of files) {
-    mkdirSync(path.dirname(path.join(partial, file)), { recursive: true });
-    writeFileSync(path.join(partial, file), text);
+    fs.mkdir(path.dirname(path.join(partial, file)));
+    fs.writeFile(path.join(partial, file), text);
   }
   if (replace) {
-    writeFileSync(path.join(partial, FETCHED), "");
+    fs.writeFile(path.join(partial, FETCHED), "");
   }
   try {
-    if (!existsSync(dir)) {
-      renameSync(partial, dir);
+    if (!fs.exists(dir)) {
+      fs.rename(partial, dir);
     }
   } finally {
-    rmSync(partial, { recursive: true, force: true });
+    fs.rm(partial);
   }
   return true;
 }
 
 /** The GitHub repository (`owner/name`) and commit of a module version. */
-async function sourceOf(
-  get: (url: string) => Promise<Response>,
-  address: string,
-  version: string,
-): Promise<{ repository: string; ref: string }> {
+async function sourceOf(get: Get, address: string, version: string): Promise<{ repository: string; ref: string }> {
   const response = await get(`${REGISTRY}/${address}/${version}/download`);
   const location = response.headers.get("x-terraform-get") ?? "";
   const match = /github\.com[/:]([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:\/\/[^?]*)?(?:\?(?:.*&)?ref=([^&#]+))?$/.exec(
