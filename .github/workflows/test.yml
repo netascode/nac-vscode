@@ -80,6 +80,8 @@ jobs:
         working-directory: python
         run: uv run ty check
 
+  # On macOS, the End-to-end job runs these tests: the organization's plan runs
+  # only 5 macOS jobs at a time, for all of its repositories
   test-node:
     name: Tests (TypeScript)
     runs-on: ${{ matrix.os }}
@@ -90,7 +92,6 @@ jobs:
       matrix:
         os:
           - ubuntu-latest
-          - macos-latest
           - windows-latest
     steps:
       - name: Checkout
@@ -113,17 +114,21 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+    # Only the newest Python on macOS: the organization's plan runs only 5 macOS
+    # jobs at a time, for all of its repositories
     strategy:
       matrix:
         os:
           - ubuntu-latest
-          - macos-latest
           - windows-latest
         python:
           - "3.11"
           - "3.12"
           - "3.13"
           - "3.14"
+        include:
+          - os: macos-latest
+            python: "3.14"
     env:
       # Instead of python/.python-version
       UV_PYTHON: ${{ matrix.python }}
@@ -191,6 +196,11 @@ jobs:
         run: |
           npm ci
           npm run compile
+
+      # The Tests (TypeScript) job doesn't run on macOS, to save a macOS job
+      - name: Unit tests
+        if: runner.os == 'macOS'
+        run: node --test "out/test/*.test.js"
 
       # The tests that render templates run with the provider only
       - name: Download the utils provider
