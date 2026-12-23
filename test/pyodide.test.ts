@@ -7,13 +7,14 @@
 
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, before, test } from "node:test";
 import { candidates, type LaunchCandidate } from "../src/server/launch";
 import { type InitializeOptions, PythonServer } from "../src/server/python";
-import { WindowsPaths, windowsDrives } from "../src/server/wasm/paths";
+import { mountHost, type Pyodide } from "../src/server/wasm/mount";
+import { toWasmPath, WindowsPaths, windowsDrives } from "../src/server/wasm/paths";
 
 const ROOT = path.join(__dirname, "..", "..");
 const FIXTURES = path.join(ROOT, "test", "fixtures", "nxos");
@@ -36,7 +37,17 @@ const servers: PythonServer[] = [];
 
 function start(candidate: LaunchCandidate, root = project, log: string[] = []): PythonServer {
   const paths = candidate.webAssembly && process.platform === "win32" ? new WindowsPaths(windowsDrives()) : undefined;
-  const server = new PythonServer(candidate.command, root, candidate.env, (m) => log.push(m), paths);
+  // The log of the host and of Python, e.g. a drive it can't mount, for failures in CI
+  const server = new PythonServer(
+    candidate.command,
+    root,
+    candidate.env,
+    (m) => {
+      log.push(m);
+      console.error(`  [${candidate.webAssembly ? "pyodide" : "cpython"}] ${m}`);
+    },
+    paths,
+  );
   servers.push(server);
   return server;
 }
@@ -86,7 +97,39 @@ before(() => {
 after(async () => {
   await Promise.all(servers.map((s) => s.dispose()));
   if (project) {
-    rmSync(project, { recursive: true, force: true });
+    // On Windows, a process that has just ended may still hold its working directory
+    rmSync(project, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+  }
+});
+
+test("Pyodide sees the project as the host does", { skip }, async () => {
+  // In this process, mounted as the host mounts it
+  const { loadPyodide } = require(path.join(ROOT, "dist", "pyodide", "pyodide.js")) as {
+    loadPyodide(options: { indexURL: string }): Promise<Pyodide>;
+  };
+  const pyodide = await loadPyodide({ indexURL: path.join(ROOT, "dist", "pyodide") + path.sep });
+  const log: string[] = [];
+  mountHost(pyodide, [project], (m) => log.push(m));
+  // Each directory from the root to the project, and a file of it
+  const dirs: string[] = [];
+  for (let dir = project; dir !== path.dirname(dir); dir = path.dirname(dir)) {
+    dirs.unshift(dir);
+  }
+  const schema = path.join(project, "module", "nac", "schema.yaml");
+  const seen = JSON.parse(
+    pyodide.runPython(
+      `import json, os\njson.dumps([os.path.exists(p) for p in ${JSON.stringify([...dirs, schema].map(toWasmPath))}])`,
+    ) as string,
+  ) as boolean[];
+  const missing = [...dirs, schema].findIndex((_, i) => !seen[i]);
+  if (missing >= 0) {
+    const host = [...dirs, schema][missing];
+    const stat = lstatSync(host);
+    assert.fail(
+      `Pyodide can't see ${host} (${toWasmPath(host)}): ${
+        stat.isSymbolicLink() ? `a link to ${readlinkSync(host)}` : stat.isDirectory() ? "a directory" : "a file"
+      }${log.length ? `\n${log.join("\n")}` : ""}`,
+    );
   }
 });
 

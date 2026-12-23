@@ -13,16 +13,13 @@
 // thread: the main thread receives stdin as events and hands it over in
 // shared memory, waking the worker at once, without polling. Host directories
 // are mounted into Pyodide's file system at their own paths, or on Windows
-// each drive at /<letter> (see paths.ts).
+// each drive at /<letter> (see mount.ts and paths.ts).
 
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { isMainThread, Worker, workerData } from "node:worker_threads";
-import { toWasmPath, uncShare, windowsDrives } from "./paths";
-
-// Pyodide's own directories; of these, the host's /tmp and /home replace Pyodide's
-const PYODIDE_DIRS = new Set(["dev", "proc", "lib", "sys"]);
-const REPLACED = new Set(["tmp", "home"]);
+import { mountHost, type Pyodide } from "./mount";
+import { toWasmPath } from "./paths";
 
 // The stdin buffer shared by the threads: control words, then the data
 const AVAILABLE = 0; // bytes of data not read yet, the worker sets it to 0 once it has read all; ENDED at the end of stdin
@@ -31,25 +28,6 @@ const OFFSET = 1; // where they start
 const ENDED = -1;
 const CONTROL_BYTES = 16;
 const DATA_BYTES = 1 << 20;
-
-interface Pyodide {
-  FS: {
-    readdir(path: string): string[];
-    stat(path: string): { mode: number };
-    isDir(mode: number): boolean;
-    analyzePath(path: string): { exists: boolean };
-    rmdir(path: string): void;
-    unlink(path: string): void;
-    chdir(path: string): void;
-    symlink(target: string, path: string): void;
-    mkdirTree(path: string): void;
-  };
-  mountNodeFS(wasmPath: string, hostPath: string): void;
-  setStdin(options: { read(buffer: Uint8Array): number; isatty?: boolean }): void;
-  setStdout(options: { write(buffer: Uint8Array): number; isatty?: boolean }): void;
-  setStderr(options: { write(buffer: Uint8Array): number; isatty?: boolean }): void;
-  runPython(code: string): unknown;
-}
 
 /** The main thread: passes stdin to the worker, and exits with it. */
 function main(): void {
@@ -171,7 +149,7 @@ async function serve(): Promise<number> {
   });
   pyodide.setStdout({ write: (buffer) => writeAll(1, buffer), isatty: false });
   pyodide.setStderr({ write: (buffer) => writeAll(2, buffer), isatty: false });
-  mountHost(pyodide, [cwd, ...pythonPaths]);
+  mountHost(pyodide, [cwd, ...pythonPaths], (message) => writeAll(2, Buffer.from(`${message}\n`)));
   const wasmCwd = toWasmPath(cwd);
   if (pyodide.FS.analyzePath(wasmCwd).exists) {
     pyodide.FS.chdir(wasmCwd);
@@ -196,90 +174,6 @@ async function serve(): Promise<number> {
     return 1;
   }
   return 0;
-}
-
-/**
- * Mounts the host's file system: its top-level directories at their own
- * paths, or on Windows each drive, and the shares of `paths` that are on one
- * (\\server\share at /unc/server/share).
- */
-function mountHost(pyodide: Pyodide, paths: string[]): void {
-  const { FS } = pyodide;
-  const mount = (wasm: string, host: string): void => {
-    try {
-      pyodide.mountNodeFS(wasm, host);
-    } catch (error) {
-      // E.g. a locked drive: the others still work
-      writeAll(2, Buffer.from(`Cannot mount ${host}: ${(error as Error).message}\n`));
-    }
-  };
-  if (process.platform === "win32") {
-    for (const letter of windowsDrives()) {
-      mount(`/${letter}`, `${letter.toUpperCase()}:\\`);
-    }
-    for (const path of paths) {
-      const share = uncShare(path);
-      if (share && !FS.analyzePath(share.wasm).exists) {
-        FS.mkdirTree(share.wasm.slice(0, share.wasm.lastIndexOf("/")));
-        mount(share.wasm, share.host);
-      }
-    }
-    return;
-  }
-  FS.chdir("/");
-  for (const name of fs.readdirSync("/")) {
-    const host = `/${name}`;
-    const kind = entryKind(host);
-    if (PYODIDE_DIRS.has(name) || !kind) {
-      continue;
-    }
-    if (FS.analyzePath(host).exists) {
-      if (!REPLACED.has(name)) {
-        continue;
-      }
-      removeTree(pyodide, host);
-    }
-    if (kind === "directory") {
-      mount(host, host);
-      continue;
-    }
-    try {
-      // As on the host, e.g. /var to private/var on macOS, so paths resolve the same
-      FS.symlink(fs.readlinkSync(host), host);
-    } catch (error) {
-      writeAll(2, Buffer.from(`Cannot link ${host}: ${(error as Error).message}\n`));
-    }
-  }
-}
-
-/** A directory, or a link to one; else undefined. */
-function entryKind(file: string): "directory" | "link" | undefined {
-  try {
-    const stat = fs.lstatSync(file);
-    if (stat.isDirectory()) {
-      return "directory";
-    }
-    return stat.isSymbolicLink() && fs.statSync(file).isDirectory() ? "link" : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/** Removes a directory of Pyodide's in-memory file system, with what it holds. */
-function removeTree(pyodide: Pyodide, dir: string): void {
-  const { FS } = pyodide;
-  for (const name of FS.readdir(dir)) {
-    if (name === "." || name === "..") {
-      continue;
-    }
-    const entry = `${dir}/${name}`;
-    if (FS.isDir(FS.stat(entry).mode)) {
-      removeTree(pyodide, entry);
-    } else {
-      FS.unlink(entry);
-    }
-  }
-  FS.rmdir(dir);
 }
 
 const pause = new Int32Array(new SharedArrayBuffer(4));
