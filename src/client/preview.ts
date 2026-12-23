@@ -6,7 +6,7 @@
 // the data and the templates.
 
 import * as vscode from "vscode";
-import type { LanguageClient } from "vscode-languageclient/node";
+import type { BaseLanguageClient as LanguageClient } from "vscode-languageclient";
 
 export const SCHEME = "nac-render";
 

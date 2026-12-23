@@ -9,16 +9,13 @@
 
 import * as path from "node:path";
 import * as vscode from "vscode";
-import {
-  LanguageClient,
-  type LanguageClientOptions,
-  type Location as LspLocation,
-  type ServerOptions,
-  TransportKind,
-} from "vscode-languageclient/node";
+import type {
+  BaseLanguageClient as LanguageClient,
+  LanguageClientOptions,
+  Location as LspLocation,
+} from "vscode-languageclient";
 
-import { DOCS_INDEX, Docs, type DocsSource, fetchDocsIndex } from "../server/docs";
-import { findExecutable, findPin } from "../server/launch";
+import { DOCS_INDEX, Docs, type DocsSource } from "../server/docs-index";
 import { initCommand, initPending, initRunning, projectState, projectWatches } from "../server/project";
 import {
   excludedProjects,
@@ -29,17 +26,17 @@ import {
   nacValidateRoot,
   type Project,
 } from "../server/projects";
-import { type DownloadedProvider, downloadProvider } from "../server/provider/download";
-import { findProvider, lockedProvider } from "../server/provider/locate";
 import { type DownloadedModule, downloadModule, type ModuleWithoutSchema } from "../server/registry";
-import { isLocalSource, providerConstraints, registryModule } from "../server/terraform";
+import { registryModule } from "../server/terraform";
+import { findPin } from "../server/versions";
 import { DETAILS_VIEW, SchemaDetails } from "./details";
 import { EFFECTIVE_SCHEME, EffectiveValues } from "./effective";
+import type { ClientHost, ValidateTasks } from "./host";
 import { type PreviewSource, Previews, SCHEME } from "./preview";
 import { activePython, pythonApi } from "./python";
 import { RedHatYaml } from "./redhat";
-import { NacTasks, TASK_TYPE } from "./tasks";
 import { deviceOf, dottedPath, ProjectsTree, projectOf, schemaOf, schemaPlace } from "./tree";
+import { toPath, toUri } from "./uris";
 
 interface Status {
   state: "idle" | "starting" | "ready" | "error";
@@ -79,6 +76,8 @@ let logOwner: string | undefined;
 let queue: Promise<void> = Promise.resolve();
 let workspaceState: vscode.Memento | undefined;
 let extensionContext: vscode.ExtensionContext | undefined;
+// Where the extension runs: the desktop or the browser
+let host: ClientHost;
 
 /** The status of a project whose server hasn't started yet (see `inUse`). */
 const IDLE: Status = {
@@ -88,14 +87,11 @@ const IDLE: Status = {
 };
 
 const previews = new Previews((root) => servers.get(root), chooseProject);
-const effectiveValues = new EffectiveValues((file) => serverOf(file.fsPath)?.client);
+const effectiveValues = new EffectiveValues((file) => serverOfUri(file)?.client);
 const tree = new ProjectsTree(() => [...servers.values()]);
 const details = new SchemaDetails((node) => tree.details(node));
-const tasks = new NacTasks(
-  () => [...servers.values()],
-  (root) => activePython(root, (message) => log.appendLine(message)),
-  (message) => log.appendLine(message),
-);
+// The nac-validate task, where programs run
+let tasks: ValidateTasks | undefined;
 let view: vscode.TreeView<unknown>;
 
 /** What the extension returns from activate, for its tests. */
@@ -104,8 +100,14 @@ export interface Api {
   projectsTreeView: vscode.TreeView<unknown>;
 }
 
-export async function activate(context: vscode.ExtensionContext): Promise<Api> {
+/** Activates the extension, on the desktop or in the browser. */
+export async function activateWith(clientHost: ClientHost, context: vscode.ExtensionContext): Promise<Api> {
+  host = clientHost;
   log = vscode.window.createOutputChannel("Network as Code", { log: true });
+  tasks = host.tasks?.(
+    () => [...servers.values()],
+    (message) => log.appendLine(message),
+  );
   workspaceState = context.workspaceState;
   extensionContext = context;
   loadDocs(context);
@@ -131,8 +133,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api> {
     view.onDidChangeSelection((event) => details.select(event.selection[0])),
     vscode.commands.registerCommand("nac.revealInSchema", revealInSchema),
     vscode.commands.registerCommand("nac.openDocs", openDocs),
-    vscode.tasks.registerTaskProvider(TASK_TYPE, tasks),
+    ...(tasks ? [vscode.tasks.registerTaskProvider(tasks.type, tasks)] : []),
     vscode.commands.registerCommand("nac.validateWithCli", async (node?: unknown) => {
+      if (!tasks) {
+        void vscode.window.showInformationMessage(
+          "NAC: the nac-validate command line can't run in the browser; the checks as you type are nac-validate's",
+        );
+        return;
+      }
       const server =
         (projectOf(node) as ProjectServer | undefined) ??
         (await chooseProject(vscode.window.activeTextEditor?.document.uri).then((p) =>
@@ -160,7 +168,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api> {
     vscode.commands.registerCommand("nac.openSchemaFile", async (node?: unknown) => {
       const file = schemaOf(node)?.info?.schema?.path;
       if (file) {
-        await vscode.window.showTextDocument(vscode.Uri.file(file));
+        await vscode.window.showTextDocument(toUri(file));
       }
     }),
     vscode.commands.registerCommand("nac.refreshProjects", () => enqueue(() => refresh(context))),
@@ -173,7 +181,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api> {
     vscode.commands.registerCommand(
       "nac.showReferences",
       async (uri: string, position: { line: number; character: number }, locations: LspLocation[]) => {
-        const client = serverOf(vscode.Uri.parse(uri).fsPath)?.client;
+        const client = serverOfUri(vscode.Uri.parse(uri))?.client;
         if (!client) {
           return;
         }
@@ -187,7 +195,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api> {
       },
     ),
     vscode.commands.registerCommand("nac.renderDeviceOf", async (uri: string, device: string) => {
-      const server = serverOf(vscode.Uri.parse(uri).fsPath);
+      const server = serverOfUri(vscode.Uri.parse(uri));
       if (server) {
         await previews.show(server.root, device);
       }
@@ -229,7 +237,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api> {
   );
   redHat = new RedHatYaml(context, (message) => log.appendLine(message));
   // Another Python environment can bring another nac-vscode, or a Python at all
-  void pythonApi((message) => log.appendLine(message)).then((python) => {
+  // (not in the browser, which runs no Python but the bundled one)
+  void (host.web ? Promise.resolve(undefined) : pythonApi((message) => log.appendLine(message))).then((python) => {
     if (python) {
       context.subscriptions.push(
         python.environments.onDidChangeActiveEnvironmentPath(() => {
@@ -242,6 +251,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api> {
   watchWorkspace(context);
   await enqueue(() => refresh(context));
   return { projectsView: tree, projectsTreeView: view };
+}
+
+/** Writes to the extension's output channel. */
+export function logLine(message: string): void {
+  log?.appendLine(message);
 }
 
 export async function deactivate(): Promise<void> {
@@ -262,20 +276,27 @@ function enqueue(task: () => Promise<void>): Promise<void> {
 async function scanProjects(): Promise<Project[]> {
   const projects: Project[] = [];
   for (const folder of vscode.workspace.workspaceFolders ?? []) {
-    if (folder.uri.scheme !== "file") {
+    const base = toPath(folder.uri);
+    if (base === undefined) {
       continue;
     }
-    const base = folder.uri.fsPath;
-    const find = (glob: string, max = MAX_FILES) =>
-      vscode.workspace.findFiles(new vscode.RelativePattern(folder, glob), EXCLUDE, max);
+    // In the browser, its files are read into memory first; a folder that
+    // can't be read has no projects, the others still do
+    try {
+      await host.load?.(folder.uri);
+    } catch (error) {
+      log.appendLine(`Cannot read ${folder.name}: ${(error as Error).message}`);
+      continue;
+    }
+    const find = (glob: string, max = MAX_FILES) => host.findFiles(folder, glob, EXCLUDE, max);
     const config = vscode.workspace.getConfiguration("nac", folder.uri);
     const excluded = excludedProjects(config.get<string[]>("projects.exclude") ?? [], base);
     const visible = (dir: string) =>
       (dir === base || isInside(dir, base)) && !inHiddenDirectory(path.join(dir, "x"), base) && !excluded(dir);
     const [terraform, nacValidate] = await Promise.all([find(TERRAFORM_GLOB), find(NAC_VALIDATE_GLOB)]);
     const found = findProjects(
-      terraform.map((uri) => path.dirname(uri.fsPath)).filter(visible),
-      nacValidate.map((uri) => nacValidateRoot(uri.fsPath)).filter((dir): dir is string => !!dir && visible(dir)),
+      terraform.map((file) => path.dirname(file)).filter(visible),
+      nacValidate.map((file) => nacValidateRoot(file)).filter((dir): dir is string => !!dir && visible(dir)),
     );
     if (found.length) {
       projects.push(...found);
@@ -389,11 +410,12 @@ function watchWorkspace(context: vscode.ExtensionContext): void {
 
 /** A project's name: its path in the workspace folder, or the folder's name. */
 function labelOf(root: string): string {
-  const folder = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(root));
-  if (!folder) {
+  const folder = vscode.workspace.getWorkspaceFolder(toUri(root));
+  const base = folder ? toPath(folder.uri) : undefined;
+  if (!folder || base === undefined) {
     return root;
   }
-  const relative = path.relative(folder.uri.fsPath, root).split(path.sep).join("/");
+  const relative = path.relative(base, root).split(path.sep).join("/");
   if (!relative) {
     return folder.name;
   }
@@ -411,15 +433,16 @@ function serverOf(file: string): ProjectServer | undefined {
   return found;
 }
 
+/** The server of the project a document belongs to, if it is a file of the workspace. */
+function serverOfUri(uri: vscode.Uri | undefined): ProjectServer | undefined {
+  const file = toPath(uri);
+  return file === undefined ? undefined : serverOf(file);
+}
+
 /** The server of the active file's project, else of the last active one, else the only one. */
 function activeServer(): ProjectServer | undefined {
   const uri = vscode.window.activeTextEditor?.document.uri;
-  const file =
-    uri?.scheme === "file"
-      ? uri.fsPath
-      : uri?.scheme === SCHEME
-        ? (new URLSearchParams(uri.query).get("root") ?? undefined)
-        : undefined;
+  const file = uri?.scheme === SCHEME ? (new URLSearchParams(uri.query).get("root") ?? undefined) : toPath(uri);
   const own = file ? serverOf(file) : undefined;
   if (own) {
     lastActive = own.root;
@@ -431,7 +454,7 @@ function activeServer(): ProjectServer | undefined {
 /** Selects the place of the schema of the key or value at the cursor, in the Projects view. */
 async function revealInSchema(): Promise<void> {
   const editor = vscode.window.activeTextEditor;
-  const server = editor?.document.uri.scheme === "file" ? serverOf(editor.document.uri.fsPath) : undefined;
+  const server = serverOfUri(editor?.document.uri);
   if (!editor || !server?.client?.isRunning()) {
     void vscode.window.showInformationMessage(
       "NAC: the file isn't part of a Network as Code project whose server runs",
@@ -457,14 +480,7 @@ let docsSource: Promise<DocsSource | undefined> = Promise.resolve(undefined);
 /** Reads the index of the data model documentation (nac.docs.url), and passes it on to the Projects view and the servers. */
 function loadDocs(context: vscode.ExtensionContext): void {
   const url = vscode.workspace.getConfiguration("nac").get<string>("docs.url", DOCS_INDEX).trim();
-  docsSource = url
-    ? fetchDocsIndex({
-        url,
-        cacheDir: vscode.Uri.joinPath(context.globalStorageUri, "docs").fsPath,
-        fetch: (u, init) => fetch(u, init),
-        log: (message) => log.appendLine(message),
-      })
-    : Promise.resolve(undefined);
+  docsSource = url ? host.fetchDocs(context, url, (message) => log.appendLine(message)) : Promise.resolve(undefined);
   void docsSource.then((source) => {
     tree.docs = source ? new Docs(source) : undefined;
     tree.refresh();
@@ -481,7 +497,7 @@ async function openDocs(node?: unknown): Promise<void> {
   let path = schemaOf(node)?.path;
   if (!path) {
     const editor = vscode.window.activeTextEditor;
-    const server = editor?.document.uri.scheme === "file" ? serverOf(editor.document.uri.fsPath) : undefined;
+    const server = serverOfUri(editor?.document.uri);
     if (!editor || !server?.client?.isRunning()) {
       void vscode.window.showInformationMessage(
         "NAC: the file isn't part of a Network as Code project whose server runs",
@@ -544,7 +560,7 @@ async function findInSchema(): Promise<void> {
 
 /** The project of a file, or one the user picks, for the preview. */
 async function chooseProject(resource: vscode.Uri | undefined): Promise<ProjectServer | undefined> {
-  const own = resource?.scheme === "file" ? serverOf(resource.fsPath) : undefined;
+  const own = serverOfUri(resource);
   if (own || servers.size === 1) {
     const server = own ?? servers.values().next().value;
     await server?.ensureStarted();
@@ -627,34 +643,42 @@ class ProjectServer implements PreviewSource {
   async start(context: vscode.ExtensionContext): Promise<void> {
     this.started = true;
     const root = this.root;
-    const rootUri = vscode.Uri.file(root);
+    const rootUri = toUri(root);
     const config = vscode.workspace.getConfiguration("nac", rootUri);
-    this.startedState = projectState(root);
     this.setStatus({ state: "starting", text: "$(sync~spin) NAC", tooltip: "Looking for the schema" });
+    // In the browser, the project's files as they are now
+    await host.load?.(rootUri);
+    this.startedState = projectState(root);
     const [download, pythonPath] = await Promise.all([
       downloadSchema(context, root, this.output),
       // The environment can be the workspace's (a .venv, a setting), so its
       // programs only run in a trusted workspace
-      vscode.workspace.isTrusted ? activePython(root, (message) => this.output.appendLine(message)) : undefined,
+      vscode.workspace.isTrusted && !host.web
+        ? activePython(root, (message) => this.output.appendLine(message))
+        : undefined,
     ]);
     const downloadedModule = download && !("withoutSchema" in download) ? download : undefined;
     const moduleWithoutSchema = download && "withoutSchema" in download ? download : undefined;
-    const module = context.asAbsolutePath("dist/server.js");
-    const serverOptions: ServerOptions = {
-      run: { module, transport: TransportKind.ipc },
-      debug: { module, transport: TransportKind.ipc, options: { execArgv: ["--nolazy", "--inspect=6009"] } },
-    };
-    // The YAML files of the project; the server only acts on NAC files
-    const pattern = `${globPath(root)}/**`;
-    // Changes on disk of files that are not open, for the model of the project
-    const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(rootUri, "**/*.{yaml,yml}"));
-    this.clientDisposables.push(watcher);
+    // Changes on disk of files that are not open, for the model of the project;
+    // in the browser, where the server keeps a copy, of every file and folder,
+    // e.g. of templates. The deletes of every path: a deleted folder's path
+    // matches no file pattern
+    const watchers = host.web
+      ? [vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(rootUri, "**"))]
+      : [
+          vscode.workspace.createFileSystemWatcher(
+            new vscode.RelativePattern(rootUri, "**/*.{yaml,yml}"),
+            false,
+            false,
+            true,
+          ),
+          vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(rootUri, "**"), true, true, false),
+        ];
+    this.clientDisposables.push(...watchers);
     const clientOptions: LanguageClientOptions = {
-      documentSelector: [
-        { scheme: "file", language: "yaml", pattern },
-        { scheme: "file", language: "nac-tftpl", pattern },
-      ],
-      synchronize: { fileEvents: watcher },
+      // The YAML files of the project; the server only acts on NAC files
+      documentSelector: host.documentSelector(root),
+      synchronize: { fileEvents: watchers },
       initializationOptions: {
         extensionPath: context.extensionPath,
         rootPath: root,
@@ -675,10 +699,11 @@ class ProjectServer implements PreviewSource {
         renderDownload: config.get<boolean>("render.download") && vscode.workspace.isTrusted,
         defaultHints: config.get<boolean>("inlayHints.defaults"),
         codeLens: config.get<boolean>("codeLens.enabled"),
+        ...host.initializationOptions?.(root),
       },
       outputChannel: this.output,
     };
-    const client = new LanguageClient("nac", `Network as Code (${this.label})`, serverOptions, clientOptions);
+    const client = host.createClient(context, `Network as Code (${this.label})`, clientOptions);
     this.client = client;
     client.onNotification("nac/changed", () => {
       previews.refresh();
@@ -702,7 +727,7 @@ class ProjectServer implements PreviewSource {
       }
     });
     // In the background: the server renders once the provider is there
-    void downloadRenderer(context, root, this.output, downloadedModule).then((provider) => {
+    void host.downloadRenderer?.(context, root, this.output, downloadedModule).then((provider) => {
       if (provider && this.client === client) {
         void client.sendNotification("nac/provider", provider);
       }
@@ -777,12 +802,13 @@ class ProjectServer implements PreviewSource {
     const where = servers.size > 1 ? ` (${this.label})` : "";
     let message = status.tooltip.split("\n")[0];
     const actions: string[] = [];
-    const init = initCommand(this.root, findExecutable);
-    if (status.problem === "launch") {
+    const init = initCommand(this.root, (name) => host.which(name));
+    if (status.problem === "launch" && !host.web) {
       message = "Cannot start nac-validate: it needs uv, or Python 3.11 or later";
       actions.push(INSTALL_UV, CONFIGURE);
     } else if (status.problem === "init" || status.problem === "schema") {
-      if (status.problem === "init" && vscode.workspace.isTrusted && nacModuleCalls(this.root).length) {
+      // No terminal in the browser
+      if (status.problem === "init" && vscode.workspace.isTrusted && !host.web && nacModuleCalls(this.root).length) {
         actions.push(`Run ${init}`);
       }
       actions.push(SET_SCHEMA);
@@ -845,10 +871,7 @@ class ProjectServer implements PreviewSource {
   /** Whether the project is being worked on: a file of it is visible, or it is the only project. */
   inUse(): boolean {
     return (
-      servers.size <= 1 ||
-      vscode.window.visibleTextEditors.some(
-        (editor) => editor.document.uri.scheme === "file" && serverOf(editor.document.uri.fsPath) === this,
-      )
+      servers.size <= 1 || vscode.window.visibleTextEditors.some((editor) => serverOfUri(editor.document.uri) === this)
     );
   }
 
@@ -867,7 +890,14 @@ class ProjectServer implements PreviewSource {
     let waiting: number | undefined;
     const check = (delay: number) => {
       clearTimeout(timer);
-      timer = setTimeout(() => {
+      timer = setTimeout(async () => {
+        // In the browser, the files as they are now
+        try {
+          await host.load?.(toUri(root));
+        } catch (error) {
+          this.output.appendLine(`Cannot read the project: ${(error as Error).message}`);
+          return;
+        }
         if (this.startedState === undefined || projectState(root) === this.startedState) {
           waiting = undefined;
           return;
@@ -888,9 +918,7 @@ class ProjectServer implements PreviewSource {
     // them; the patterns below .terraform need a recursive watcher, which it
     // can exclude, so while init is pending the state is also polled
     for (const { base, pattern } of projectWatches(root)) {
-      const watcher = vscode.workspace.createFileSystemWatcher(
-        new vscode.RelativePattern(vscode.Uri.file(base), pattern),
-      );
+      const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(toUri(base), pattern));
       this.disposables.push(
         watcher,
         watcher.onDidCreate(() => check(1000)),
@@ -923,7 +951,7 @@ async function downloadSchema(
   root: string,
   output: vscode.OutputChannel,
 ): Promise<DownloadedModule | ModuleWithoutSchema | undefined> {
-  const config = vscode.workspace.getConfiguration("nac", vscode.Uri.file(root));
+  const config = vscode.workspace.getConfiguration("nac", toUri(root));
   if (config.get<string>("schemaPath") || config.get<boolean>("schema.download") === false || findPin(root)) {
     return undefined;
   }
@@ -932,65 +960,13 @@ async function downloadSchema(
     return undefined;
   }
   return downloadModule(call, {
-    cacheDir: vscode.Uri.joinPath(context.globalStorageUri, "modules").fsPath,
+    cacheDir: host.moduleCache(context),
     nearest: config.get<boolean>("schema.nearest") !== false,
     fetch: (url, init) => fetch(url, init),
     log: (message) => output.appendLine(message),
+    source: host.moduleSource,
   });
 }
-
-/**
- * The utils provider from the Terraform Registry, if rendering is on, the
- * download is turned on (nac.render.download, off by default), the
- * workspace is trusted, and no provider is installed or set. Its version is
- * the lock file's, else the highest the project's and the module's
- * `required_providers` allow.
- */
-async function downloadRenderer(
-  context: vscode.ExtensionContext,
-  root: string,
-  output: vscode.OutputChannel,
-  module: DownloadedModule | undefined,
-): Promise<DownloadedProvider | { error: string } | undefined> {
-  const config = vscode.workspace.getConfiguration("nac", vscode.Uri.file(root));
-  if (
-    !vscode.workspace.isTrusted ||
-    config.get<boolean>("render.enabled") === false ||
-    !config.get<boolean>("render.download") ||
-    config.get<string>("render.providerPath") ||
-    findProvider(root)
-  ) {
-    return undefined;
-  }
-  const calls = nacModuleCalls(root);
-  if (!calls.length) {
-    return { error: "the project's .tf files call no NAC module" };
-  }
-  // The module's own constraint: of the downloaded schema (not of another
-  // version's, used as the module call's has none), or of a local module
-  const moduleDirs = [
-    ...(module && !module.requested ? [module.dir] : []),
-    ...calls.filter((c) => isLocalSource(c.source)).map((c) => path.resolve(root, c.source)),
-  ];
-  const constraints = [root, ...moduleDirs].flatMap((dir) => providerConstraints(dir, "netascode/utils"));
-  const locked = lockedProvider(root);
-  // A restart while downloading waits for the same download
-  const key = JSON.stringify([constraints, locked?.version]);
-  let download = downloads.get(key);
-  if (!download) {
-    download = downloadProvider({
-      cacheDir: vscode.Uri.joinPath(context.globalStorageUri, "providers", "netascode", "utils").fsPath,
-      fetch: (url, init) => fetch(url, init),
-      constraints,
-      locked,
-      log: (message) => output.appendLine(message),
-    }).finally(() => downloads.delete(key));
-    downloads.set(key, download);
-  }
-  return (await download) ?? { error: "see the output" };
-}
-
-const downloads = new Map<string, Promise<DownloadedProvider | undefined>>();
 
 /**
  * A directory as a glob pattern for document selectors, which match the

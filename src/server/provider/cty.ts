@@ -105,3 +105,6 @@ export function fromCty(type: CtyType, value: unknown): unknown {
   }
   return value;
 }
+
+/** An error of the function, as the provider reports it. */
+export class FunctionError extends Error {}

@@ -1,6 +1,7 @@
 .github/**
 .vscode/**
 .vscode-test/**
+.vscode-test-web/**
 src/**
 test/**
 out/**

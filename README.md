@@ -57,6 +57,16 @@ The extension works with your project's Terraform module: its schema, defaults a
 
 The module doesn't need to be installed: before `terraform init`, the schema of the module call is downloaded from the Terraform Registry, and after it, the extension switches to the installed module on its own. If nac-validate can't start or no schema is found, a notification offers what helps, such as installing uv or running `terraform init`.
 
+## In the browser
+
+The extension also runs in VS Code in the browser: [vscode.dev](https://vscode.dev), [github.dev](https://github.dev) (press `.` in a GitHub repository) and the GitLab Web IDE. Nothing needs to be installed there either: nac-validate runs on WebAssembly in the browser.
+
+- **Works:** the checks as you type, against a schema and rules in the repository (`nac.schemaPath`, a module call with a local path, nac-validate's `.schema.yaml` or `nac/bundles`); completion, hover, references, rename, quick fixes, the outline and the Network as Code view.
+- **Registry modules:** the schema comes from the module's GitHub repository rather than the Terraform Registry, which browsers can't read. A module call with an exact version (`version = "0.4.1"`) needs nothing else; for a version range, GitHub allows a few lookups an hour without signing in. Its rules are not used, as on the desktop before `terraform init`.
+- **Not in the browser:** rendering templates and previewing devices (the utils provider is a program), the **Validate with nac-validate** task, `terraform init`, and the links to the data model documentation (its site doesn't allow other sites to read its index).
+
+The first start downloads about 17 MB, and checks take about twice as long as with uv or Python on the desktop. The [guide](GUIDE.md#in-the-browser) has the details.
+
 ## Workspace trust
 
 Rules (Python code) and the utils provider (a program) only run in a [trusted workspace](https://code.visualstudio.com/docs/editing/workspaces/workspace-trust). In Restricted Mode, data files and templates are still checked against the schema.

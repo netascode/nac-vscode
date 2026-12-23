@@ -2,8 +2,10 @@
 
 ## Unreleased
 
+- The extension runs in VS Code in the browser: vscode.dev, github.dev and the GitLab Web IDE. Its language server runs in a web worker, and nac-validate, the bundled one, on WebAssembly (Pyodide) in a worker of its own, so the checks as you type, completion, hover, references, rename and the Network as Code view work there, with nothing to install. The workspace's files are read with VS Code's file system API. The schema of a registry module comes from its GitHub repository, as browsers can't read the Terraform Registry. Rendering templates, device previews, the `nac-validate` task and the documentation links need programs or sites the browser can't reach, so they are off there, and the status says so
 - Without uv and without Python 3.11 or later, the extension runs the bundled nac-validate on WebAssembly ([Pyodide](https://pyodide.org)), with the Node.js of VS Code, rather than not starting: it needs nothing installed and works offline, but starts about a second later and checks take about twice as long, so the status bar shows a warning that suggests installing uv. `nac.server.webAssembly` turns it off (`never`), or uses it instead of uv and Python (`always`)
 - The bundled nac-validate no longer imports Python files of the project's directory in place of modules of the standard library (e.g. an `argparse.py` there), which ran the workspace's code even in Restricted Mode
+- Deleting a folder of data files removes its files from the model, and their errors from the Problems view, rather than keeping them
 - The "No schema found" error can be turned off with **Don't Show Again** in a workspace with one project too, rather than popping up each session: for example for an architecture whose module has no schema yet, or an Ansible project, whose files Red Hat YAML still checks
 
 ## 0.2.1

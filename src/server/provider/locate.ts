@@ -4,10 +4,10 @@
 // The terraform-provider-utils binary installed by `terraform init` or
 // `tofu init`: `.terraform/providers/<host>/netascode/utils/<version>/<os>_<arch>/`.
 
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import * as path from "node:path";
 
-import { compareVersions, terraformDataDir } from "../launch";
+import { fileSystem } from "../fs";
+import { compareVersions, terraformDataDir } from "../versions";
 
 export interface InstalledProvider {
   binary: string;
@@ -42,10 +42,10 @@ export function findProvider(
   const locked = lockedVersions(root);
   for (const host of HOSTS) {
     const dir = path.join(dataDir, "providers", host, "netascode", "utils");
-    if (!existsSync(dir)) {
+    if (!fileSystem().exists(dir)) {
       continue;
     }
-    const versions = readdirSync(dir).sort(compareVersions).reverse();
+    const versions = fileSystem().readdir(dir).sort(compareVersions).reverse();
     const wanted = locked[host];
     for (const version of wanted ? versions.filter((v) => v === wanted) : versions) {
       const binary = binaryIn(path.join(dir, version, platform(os, arch)), os);
@@ -61,7 +61,7 @@ function binaryIn(dir: string, os: string): string | undefined {
   let names: string[];
   try {
     // A plugin cache is linked in (TF_PLUGIN_CACHE_DIR)
-    names = readdirSync(realpathSync(dir));
+    names = fileSystem().readdir(fileSystem().realpath(dir));
   } catch {
     return undefined;
   }
@@ -69,9 +69,9 @@ function binaryIn(dir: string, os: string): string | undefined {
   if (!name) {
     return undefined;
   }
-  const binary = path.join(realpathSync(dir), name);
+  const binary = path.join(fileSystem().realpath(dir), name);
   try {
-    return statSync(binary).isFile() ? binary : undefined;
+    return fileSystem().stat(binary).isFile() ? binary : undefined;
   } catch {
     return undefined;
   }
@@ -84,7 +84,7 @@ export function lockedProvider(root: string | undefined): { version: string; has
   }
   let text: string;
   try {
-    text = readFileSync(path.join(root, ".terraform.lock.hcl"), "utf-8");
+    text = fileSystem().readFile(path.join(root, ".terraform.lock.hcl"));
   } catch {
     return undefined;
   }
@@ -105,7 +105,7 @@ export function lockedProvider(root: string | undefined): { version: string; has
 export function lockedVersions(root: string): Record<string, string> {
   let text: string;
   try {
-    text = readFileSync(path.join(root, ".terraform.lock.hcl"), "utf-8");
+    text = fileSystem().readFile(path.join(root, ".terraform.lock.hcl"));
   } catch {
     return {};
   }

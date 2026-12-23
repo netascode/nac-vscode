@@ -6,7 +6,9 @@
 // aren't set, in a read-only document that follows changes to the data.
 
 import * as vscode from "vscode";
-import type { LanguageClient } from "vscode-languageclient/node";
+import type { BaseLanguageClient as LanguageClient } from "vscode-languageclient";
+
+import { toPath } from "./uris";
 
 export const EFFECTIVE_SCHEME = "nac-effective";
 
@@ -71,7 +73,7 @@ export class EffectiveValues implements vscode.TextDocumentContentProvider {
   /** Opens the effective value of the key or value at the cursor, or of the map the cursor is in. */
   async show(): Promise<void> {
     const editor = vscode.window.activeTextEditor;
-    const client = editor?.document.uri.scheme === "file" ? this.clientOf(editor.document.uri) : undefined;
+    const client = editor && toPath(editor.document.uri) !== undefined ? this.clientOf(editor.document.uri) : undefined;
     if (!editor || !client?.isRunning()) {
       void vscode.window.showInformationMessage(
         "NAC: the file isn't part of a Network as Code project whose server runs",

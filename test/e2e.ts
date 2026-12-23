@@ -9,7 +9,7 @@
 
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -29,6 +29,8 @@ import type {
   PublishDiagnosticsParams,
   WorkspaceEdit,
 } from "vscode-languageserver-protocol";
+import { FileChangeType } from "vscode-languageserver-protocol";
+import { comparablePath } from "../src/server/files";
 
 const ROOT = path.join(__dirname, "..", "..");
 // NAC_WEBASSEMBLY=always runs the suite on the WebAssembly (Pyodide) server
@@ -56,6 +58,7 @@ class Client {
   /** The last status the server sent for the status bar. */
   status: { state: string; text: string; tooltip: string } | undefined;
   private readonly waiting = new Map<string, (params: PublishDiagnosticsParams) => void>();
+  private readonly listeners = new Set<(params: PublishDiagnosticsParams) => void>();
   private versions = new Map<string, number>();
 
   constructor() {
@@ -70,6 +73,9 @@ class Client {
       const resolve = this.waiting.get(`${params.uri}@${params.version}`);
       this.waiting.delete(`${params.uri}@${params.version}`);
       resolve?.(params);
+      for (const listener of [...this.listeners]) {
+        listener(params);
+      }
     });
     this.connection.onNotification("nac/status", (params: Client["status"]) => {
       this.status = params;
@@ -85,6 +91,34 @@ class Client {
 
   diagnostics(uri: string, version: number): Promise<PublishDiagnosticsParams> {
     return new Promise((resolve) => this.waiting.set(`${uri}@${version}`, resolve));
+  }
+
+  /** The next diagnostics of a file, open or not, that pass a test. */
+  published(file: string, test: (params: PublishDiagnosticsParams) => boolean): Promise<PublishDiagnosticsParams> {
+    // The server's URI of a file that isn't open is from Python's path, which
+    // is lower case on Windows
+    const wanted = comparablePath(file);
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.listeners.delete(listener);
+        reject(new Error(`No diagnostics of ${file} as expected`));
+      }, 30_000);
+      const listener = (params: PublishDiagnosticsParams) => {
+        if (params.uri.startsWith("file:") && comparablePath(fileURLToPath(params.uri)) === wanted && test(params)) {
+          clearTimeout(timer);
+          this.listeners.delete(listener);
+          resolve(params);
+        }
+      };
+      this.listeners.add(listener);
+    });
+  }
+
+  /** Changes on disk, as the client's file watchers send them. */
+  async watched(...changes: { file: string; type: FileChangeType }[]): Promise<void> {
+    await this.connection.sendNotification("workspace/didChangeWatchedFiles", {
+      changes: changes.map((c) => ({ uri: pathToFileURL(c.file).href, type: c.type })),
+    });
   }
 
   async open(file: string, text: string, languageId = "yaml"): Promise<PublishDiagnosticsParams> {
@@ -692,6 +726,27 @@ async function main(): Promise<void> {
   );
   const byRootKey = await client.open(path.join(path.dirname(DATA), "other", "extra.yaml"), "nxos:\n  bogus: 1\n");
   assert.equal(byRootKey.diagnostics.length, 1);
+
+  // A new file on disk, in a new folder, then the folder deleted: the client
+  // watches the deletes of every path, as a folder's matches no file pattern
+  const folder = path.join(DATA, "e2e-deleted");
+  const inFolder = path.join(folder, "more.nac.yaml");
+  try {
+    mkdirSync(folder);
+    writeFileSync(inFolder, "nxos:\n  bogus: 1\n");
+    const added = client.published(inFolder, (p) => p.diagnostics.length > 0);
+    await client.watched({ file: inFolder, type: FileChangeType.Created });
+    assert.deepEqual(
+      (await added).diagnostics.map((d) => d.message),
+      ["Unexpected element"],
+    );
+    rmSync(folder, { recursive: true });
+    const gone = client.published(inFolder, (p) => p.diagnostics.length === 0);
+    await client.watched({ file: folder, type: FileChangeType.Deleted });
+    await gone;
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 
   // A large file: 300 devices, 2,700 lines
   const big = path.join(DATA, "big.nac.yaml");

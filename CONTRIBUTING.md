@@ -2,15 +2,16 @@
 
 ## Layout
 
-- `src/client/`: the extension, which starts the language server and shows its state
-- `src/server/`: the TypeScript language server (YAML text, cursor paths, NAC files, launch, LSP features, the utils provider client). `signatures.ts` has the template functions of the utils provider, with their parameters; update it when the provider's `hclTemplateFunctions` change
+- `src/client/`: the extension, which starts the language server and shows its state. `extension.ts` is shared by the desktop (`main.ts`) and the browser (`web.ts`), which give it what differs (`host.ts`)
+- `src/server/`: the TypeScript language server (YAML text, cursor paths, NAC files, launch, LSP features, the utils provider client). `server.ts` is shared by the desktop (`main.ts`, Node.js) and the browser (`web/server.ts`, a web worker, with nac-vscode serve on Pyodide in `web/pyodide-worker.ts`), which give it what differs (`host.ts`); files are read through `fs.ts`, in memory in the browser. `signatures.ts` has the template functions of the utils provider, with their parameters; update it when the provider's `hclTemplateFunctions` change
+- `src/web/`: what stands in for Node.js in the browser build (`process`, `node:fs`, `node:url`)
 - `python/`: `nac-vscode serve`, the Python side (schema lookups and validation with nac-validate)
 - `syntaxes/`: the grammar of `*.yaml.tftpl` templates
 - `snippets/`: the snippets of module calls and template directives
 - `media/walkthrough/`: the pages of the getting-started walkthrough
 - `proto/`: the Terraform plugin protocol (`tfplugin6.proto`), for calling the utils provider
 - `scripts/bundle-python.sh`: vendors nac-vscode and nac-validate into `bundled/` for the `.vsix`
-- `test/`: unit tests, and an end-to-end test over LSP on the NX-OS example (`test/fixtures/nxos`)
+- `test/`: unit tests, an end-to-end test over LSP on the NX-OS example (`test/fixtures/nxos`), and a test of the extension in VS Code for the Web (`test/web`)
 
 ## Development
 
@@ -29,6 +30,8 @@ uv run pytest
 ```
 
 The Python side uses nac-validate from PyPI. To try it with changes of a nac-validate checkout: `uv run --with-editable ../../tools/nac-validate pytest`.
+
+`npm run test:web` runs the extension in VS Code for the Web, in a headless Chromium ([@vscode/test-web](https://github.com/microsoft/vscode-test-web)), on a copy of the NX-OS fixtures: it needs `npm run bundle-python` first, as the browser build loads the bundled nac-validate (`dist/web/python.json`). To try the browser build by hand: `npx @vscode/test-web --extensionDevelopmentPath=. test/fixtures/nxos`. The browser build can't import Node.js modules: esbuild fails on them (`scripts/bundle.sh`), so code shared with the desktop reads files with `fs.ts` and takes programs from the host.
 
 `NAC_UTILS_PROVIDER` set to a `terraform-provider-utils` binary also runs the tests that render with it. `node out/test/download-provider.js <dir>` (after `npm run compile`) downloads the version the test expects and prints its path, as CI does.
 

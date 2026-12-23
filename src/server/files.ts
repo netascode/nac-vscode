@@ -8,9 +8,9 @@
 // directory), but for templates (`.tftpl`), which the modules read from there
 // as templates.
 
-import { existsSync } from "node:fs";
 import * as path from "node:path";
 
+import { fileSystem } from "./fs";
 import { moduleCalls } from "./terraform";
 
 /**
@@ -146,7 +146,7 @@ export function dataPaths(root: string | undefined): DataPaths {
       if (paths.includes(entry) || missing.includes(entry)) {
         continue;
       }
-      (root && existsSync(path.join(root, entry)) ? paths : missing).push(entry);
+      (root && fileSystem().exists(path.join(root, entry)) ? paths : missing).push(entry);
     }
   }
   return { paths, missing };

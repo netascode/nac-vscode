@@ -8,7 +8,7 @@
 
 import * as path from "node:path";
 import * as vscode from "vscode";
-import type { LanguageClient } from "vscode-languageclient/node";
+import type { BaseLanguageClient as LanguageClient } from "vscode-languageclient";
 
 import { type DataPath, dottedPath, schemaPlace } from "../server/cursor";
 import type { Docs } from "../server/docs";
@@ -16,6 +16,7 @@ import { hoverText } from "../server/features";
 import type { Project } from "../server/projects";
 import type { SchemaChild, SchemaInfo } from "../server/python";
 import type { ProjectInfo } from "../server/server";
+import { toUri } from "./uris";
 
 /** A project's server, as the view needs it. */
 export interface TreeServer {
@@ -414,9 +415,9 @@ function groupChildren(server: TreeServer, group: "data" | "templates" | "device
 
 function templateItem(server: TreeServer, file: string): vscode.TreeItem {
   const result = new vscode.TreeItem(relative(server.root, file), vscode.TreeItemCollapsibleState.Collapsed);
-  result.resourceUri = vscode.Uri.file(file);
+  result.resourceUri = toUri(file);
   result.tooltip = "Expand for the devices it applies to";
-  result.command = { title: "Open", command: "vscode.open", arguments: [vscode.Uri.file(file)] };
+  result.command = { title: "Open", command: "vscode.open", arguments: [toUri(file)] };
   result.contextValue = "nac.template";
   return result;
 }
@@ -429,7 +430,7 @@ async function templateDevices(server: TreeServer, file: string): Promise<Node[]
     const { forTemplate } = await server.client.sendRequest<{ devices: string[]; forTemplate: string[] }>(
       "nac/devices",
       {
-        uri: vscode.Uri.file(file).toString(),
+        uri: toUri(file).toString(),
       },
     );
     return forTemplate.length
@@ -466,13 +467,13 @@ function item(label: string, options: ItemOptions = {}): Node {
   result.description = options.description;
   result.tooltip = options.tooltip;
   if (options.resource) {
-    result.resourceUri = vscode.Uri.file(options.resource);
+    result.resourceUri = toUri(options.resource);
   }
   if (options.icon) {
     result.iconPath = new vscode.ThemeIcon(options.icon);
   }
   if (options.open) {
-    result.command = { title: "Open", command: "vscode.open", arguments: [vscode.Uri.file(options.open)] };
+    result.command = { title: "Open", command: "vscode.open", arguments: [toUri(options.open)] };
   } else if (options.command) {
     result.command = { title: label, command: options.command, arguments: [options.root] };
   }

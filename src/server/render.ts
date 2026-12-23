@@ -7,8 +7,8 @@
 import { type Diagnostic, DiagnosticSeverity } from "vscode-languageserver";
 import { stringify } from "yaml";
 
-import { dynamic, json, typeOf } from "./provider/cty";
-import { FunctionError, type Provider } from "./provider/plugin";
+import { dynamic, FunctionError, json, typeOf } from "./provider/cty";
+import type { Provider } from "./provider/plugin";
 
 /** The arguments of render_device_configs for a template, from Python (render/inputs). */
 export interface RenderInputs {
