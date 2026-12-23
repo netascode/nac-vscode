@@ -659,6 +659,7 @@ class ProjectServer implements PreviewSource {
         extensionPath: context.extensionPath,
         rootPath: root,
         serverCommand: config.get<string[]>("server.command"),
+        webAssembly: config.get<string>("server.webAssembly"),
         pythonPath,
         files: config.get<string>("files"),
         schemaPath: config.get<string>("schemaPath"),

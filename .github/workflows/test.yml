@@ -201,6 +201,14 @@ jobs:
       - name: Test
         run: npm run e2e
 
+      # The bundled nac-validate on WebAssembly (Pyodide), the last resort
+      # without uv and Python: its host, compared with CPython, then the suite
+      - name: Test on WebAssembly
+        run: |
+          ./scripts/bundle-python.sh
+          node --test out/test/pyodide.test.js
+          NAC_WEBASSEMBLY=always node out/test/e2e.js
+
   package:
     name: Package
     runs-on: ubuntu-latest

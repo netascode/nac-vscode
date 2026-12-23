@@ -105,6 +105,22 @@
           "description": "Command that starts the Python server (nac-vscode serve). Empty: uvx with the latest nac-validate release compatible with the version the module was tested with, nac-vscode of the active Python environment or on PATH, or the bundled nac-validate.",
           "scope": "machine"
         },
+        "nac.server.webAssembly": {
+          "type": "string",
+          "enum": [
+            "fallback",
+            "always",
+            "never"
+          ],
+          "enumDescriptions": [
+            "Only if there's no uv and no Python 3.11 or later",
+            "Always, instead of uv or Python (for trying it out)",
+            "Never"
+          ],
+          "default": "fallback",
+          "description": "Run the bundled nac-validate on WebAssembly (Pyodide), with the Node of VS Code. It needs no uv and no Python, but checks are slower.",
+          "scope": "machine"
+        },
         "nac.schema.download": {
           "type": "boolean",
           "default": true,
@@ -584,6 +600,7 @@
     "@grpc/proto-loader": "0.8.1",
     "@msgpack/msgpack": "3.1.3",
     "openpgp": "6.3.3",
+    "pyodide": "314.0.8",
     "vscode-jsonrpc": "10.0.2",
     "vscode-languageclient": "12.0.0",
     "vscode-languageserver": "11.0.2",

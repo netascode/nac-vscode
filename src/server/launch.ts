@@ -33,7 +33,15 @@ export interface LaunchCandidate {
   label: string;
   command: string[];
   env?: Record<string, string>;
+  /** Runs on WebAssembly (Pyodide): slower, and on Windows its paths are POSIX (see wasm/paths.ts). */
+  webAssembly?: boolean;
 }
+
+/**
+ * When to run nac-validate on WebAssembly (`nac.server.webAssembly`):
+ * `fallback` when nothing else starts, `always` instead of the rest, `never`.
+ */
+export type WebAssemblyMode = "fallback" | "always" | "never";
 
 /** Where terraform init (or tofu init) installs modules and providers: `TF_DATA_DIR`, else `.terraform`. */
 export function terraformDataDir(root: string, env: NodeJS.ProcessEnv = process.env): string {
@@ -109,6 +117,9 @@ export interface LaunchOptions {
   exists?: (file: string) => boolean;
   /** `process.platform` */
   platform?: string;
+  webAssembly?: WebAssemblyMode;
+  /** The Node that runs the WebAssembly host; default this process's (VS Code's). */
+  nodePath?: string;
 }
 
 /**
@@ -147,6 +158,10 @@ export function candidates(options: LaunchOptions): LaunchCandidate[] {
   const python = isCheckout ? development : path.join(options.extensionPath, "bundled", "server");
   const bundled = path.join(options.extensionPath, "bundled", "python");
   const result: LaunchCandidate[] = [];
+  const wasm = webAssemblyCandidate(options, isCheckout ? [development, bundled] : [bundled], exists);
+  if (options.webAssembly === "always") {
+    return wasm ? [wasm] : [];
+  }
   if (options.serverCommand?.length) {
     result.push({ label: "nac.server.command", command: options.serverCommand });
   }
@@ -179,7 +194,10 @@ export function candidates(options: LaunchOptions): LaunchCandidate[] {
     const bundledWith = (interpreter: string, label: string): LaunchCandidate => ({
       label,
       command: [interpreter, "-m", "nac_vscode", "serve"],
-      env: { PYTHONPATH: bundled, PYTHONNOUSERSITE: "1" },
+      // python -m puts the current directory, the project, first on sys.path:
+      // without PYTHONSAFEPATH (3.11+), a file there such as argparse.py would
+      // be imported in place of the standard library's, running its code
+      env: { PYTHONPATH: bundled, PYTHONNOUSERSITE: "1", PYTHONSAFEPATH: "1" },
     });
     if (active && isPython311(active)) {
       result.push(bundledWith(active, "bundled nac-validate, with the active Python environment"));
@@ -197,7 +215,36 @@ export function candidates(options: LaunchOptions): LaunchCandidate[] {
       result.push(bundledWith(interpreter, "bundled nac-validate"));
     }
   }
+  if (wasm && options.webAssembly !== "never") {
+    result.push(wasm);
+  }
   return result;
+}
+
+/**
+ * The bundled nac-validate on WebAssembly (Pyodide), with the Node that runs
+ * the extension: the last resort, if there's no uv and no Python 3.11+, as
+ * it is slower. `pythonPaths` are its sys.path: the bundle, and in a checkout
+ * python/ before it.
+ */
+function webAssemblyCandidate(
+  options: LaunchOptions,
+  pythonPaths: string[],
+  exists: (file: string) => boolean,
+): LaunchCandidate | undefined {
+  const dist = path.join(options.extensionPath, "dist");
+  const pyodide = path.join(dist, "pyodide");
+  const bundled = pythonPaths[pythonPaths.length - 1];
+  if (!exists(path.join(pyodide, "pyodide.asm.wasm")) || !exists(bundled)) {
+    return undefined;
+  }
+  return {
+    label: "bundled nac-validate on WebAssembly (Pyodide)",
+    command: [options.nodePath ?? process.execPath, path.join(dist, "pyodide-host.js"), pyodide, ...pythonPaths],
+    // VS Code's executable is Electron: this makes it Node
+    env: { ELECTRON_RUN_AS_NODE: "1" },
+    webAssembly: true,
+  };
 }
 
 /** Whether a nac-validate version is one the editor can run (MIN_NAC_VALIDATE), e.g. 2.3.0 but not 2.3.0b1 or 2.2.0. */

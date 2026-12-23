@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Without uv and without Python 3.11 or later, the extension runs the bundled nac-validate on WebAssembly ([Pyodide](https://pyodide.org)), with the Node.js of VS Code, rather than not starting: it needs nothing installed and works offline, but starts about a second later and checks take about twice as long, so the status bar shows a warning that suggests installing uv. `nac.server.webAssembly` turns it off (`never`), or uses it instead of uv and Python (`always`)
+- The bundled nac-validate no longer imports Python files of the project's directory in place of modules of the standard library (e.g. an `argparse.py` there), which ran the workspace's code even in Restricted Mode
 - The "No schema found" error can be turned off with **Don't Show Again** in a workspace with one project too, rather than popping up each session: for example for an architecture whose module has no schema yet, or an Ansible project, whose files Red Hat YAML still checks
 
 ## 0.2.1

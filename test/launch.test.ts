@@ -88,11 +88,18 @@ test("launch order", () => {
   const pin = { version: "2.3.1", module: "nxos", manifest: "m" };
   const labels = (options: Parameters<typeof candidates>[0]) =>
     candidates({ isPython311: () => true, ...options }).map((c) => c.label);
+  const bundled = existsSync(path.join(extensionPath, "bundled", "python")) ? ["bundled nac-validate"] : [];
+  // After npm run build, the last resort
+  const wasm =
+    bundled.length && existsSync(path.join(extensionPath, "dist", "pyodide", "pyodide.asm.wasm"))
+      ? ["bundled nac-validate on WebAssembly (Pyodide)"]
+      : [];
   assert.deepEqual(labels({ extensionPath, pin, which, serverCommand: ["x"] }), [
     "nac.server.command",
     "nac-validate >=2.3.1,<3 with uvx",
     "development environment (uv run)",
-    ...(existsSync(path.join(extensionPath, "bundled", "python")) ? ["bundled nac-validate"] : []),
+    ...bundled,
+    ...wasm,
   ]);
   const [uvx] = candidates({ extensionPath, pin, which });
   assert.deepEqual(uvx.command.slice(-4), ["--with", "nac-validate>=2.3.1,<3", "nac-vscode", "serve"]);
@@ -104,9 +111,10 @@ test("launch order", () => {
   // None of the compatible releases has it
   assert.deepEqual(labels({ extensionPath, pin: { ...pin, version: "1.4.0" }, which }), [
     "development environment (uv run)",
-    ...(existsSync(path.join(extensionPath, "bundled", "python")) ? ["bundled nac-validate"] : []),
+    ...bundled,
+    ...wasm,
   ]);
-  assert.deepEqual(labels({ extensionPath, which: () => undefined }), []);
+  assert.deepEqual(labels({ extensionPath, which: () => undefined }), wasm);
 });
 
 test("launch with the active Python environment", () => {

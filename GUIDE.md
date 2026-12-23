@@ -64,6 +64,7 @@ The module's `nac/manifest.yaml` names the nac-validate version the module was t
 3. `nac-vscode` of the active Python environment: the one the Python extension selected for the project, such as a `.venv` where you installed nac-vscode. Trusted workspaces only.
 4. `nac-vscode` on `PATH`.
 5. The nac-validate bundled with the extension, with the active Python environment's Python if it's 3.11 or later, else a Python 3.11 or later from `PATH`.
+6. The nac-validate bundled with the extension on WebAssembly ([Pyodide](https://pyodide.org)), with the Node.js of VS Code, if there's no uv and no Python 3.11 or later. It needs nothing installed and works offline, but it starts about a second later and checks take about twice as long, so the status bar shows a warning that suggests installing uv. `nac.server.webAssembly` turns it off (`never`), or uses it instead of the others (`always`), e.g. to try it.
 
 The Python extension is optional. When you select another Python environment, the servers restart.
 
@@ -260,3 +261,4 @@ The settings that point to programs (`nac.server.command`, `nac.render.providerP
 | `nac.docs.url` | `https://netascode.cisco.com/docs/data_models/index.json` | The index of the data model documentation, for the links to its pages; downloaded once a day and kept for offline use; empty turns the links off (user settings only) |
 | `nac.render.download` | `false` | Before `terraform init`, download the utils provider from the Terraform Registry to render with, with its checksum and signature checked (user settings only, trusted workspaces only) |
 | `nac.server.command` | | Command that starts `nac-vscode serve` (user settings only) |
+| `nac.server.webAssembly` | `fallback` | Run the bundled nac-validate on WebAssembly: `fallback` if there's no uv and no Python, `always`, or `never` (user settings only) |
