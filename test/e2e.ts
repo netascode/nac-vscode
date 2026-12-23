@@ -31,6 +31,8 @@ import type {
 } from "vscode-languageserver-protocol";
 
 const ROOT = path.join(__dirname, "..", "..");
+// NAC_WEBASSEMBLY=always runs the suite on the WebAssembly (Pyodide) server
+const WEBASSEMBLY = process.env.NAC_WEBASSEMBLY;
 // By default the NX-OS fixtures (test/fixtures/nxos/README.md); the arguments
 // can name a checkout of the module and the data of an example instead
 const FIXTURES = path.join(ROOT, "test", "fixtures", "nxos");
@@ -194,6 +196,7 @@ async function main(): Promise<void> {
       capabilities: {},
       initializationOptions: {
         extensionPath: ROOT,
+        webAssembly: WEBASSEMBLY,
         schemaPath: path.join(MODULE, "nac", "schema.yaml"),
         rulesPaths: [path.join(MODULE, "nac", "rules")],
         rules: false,
@@ -772,6 +775,7 @@ async function brokenProvider(): Promise<void> {
     capabilities: {},
     initializationOptions: {
       extensionPath: ROOT,
+      webAssembly: WEBASSEMBLY,
       schemaPath: path.join(MODULE, "nac", "schema.yaml"),
       rules: false,
       debounceMs: 0,
@@ -805,6 +809,7 @@ async function downloadedProvider(binary: string): Promise<void> {
     capabilities: {},
     initializationOptions: {
       extensionPath: ROOT,
+      webAssembly: WEBASSEMBLY,
       schemaPath: path.join(MODULE, "nac", "schema.yaml"),
       rules: false,
       debounceMs: 0,
@@ -851,7 +856,7 @@ async function notInstalled(): Promise<void> {
       processId: process.pid,
       rootUri: pathToFileURL(root).href,
       capabilities: {},
-      initializationOptions: { extensionPath: ROOT, debounceMs: 0, ...options },
+      initializationOptions: { extensionPath: ROOT, webAssembly: WEBASSEMBLY, debounceMs: 0, ...options },
     });
     await client.connection.sendNotification("initialized", {});
     return client;

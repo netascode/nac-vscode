@@ -61,6 +61,7 @@ import {
   MIN_NAC_VALIDATE,
   type Pin,
   readManifest,
+  type WebAssemblyMode,
 } from "./launch";
 import { documentSymbols, matchesQuery, type NamedItem, namedItems } from "./outline";
 import { changedModules } from "./project";
@@ -87,12 +88,15 @@ import {
 import { extensionRoot } from "./root";
 import { callAt, expressionAt, maskTemplate, memberAt, setNames } from "./template";
 import { isLocalSource, moduleCalls } from "./terraform";
+import { WindowsPaths, windowsDrives } from "./wasm/paths";
 
 export interface InitializationOptions {
   /** Command starting `nac-vscode serve`; see launch.ts for the default order. */
   serverCommand?: string[];
   /** The interpreter of the active Python environment, from the Python extension. */
   pythonPath?: string;
+  /** When to run nac-validate on WebAssembly (nac.server.webAssembly); default as a last resort. */
+  webAssembly?: WebAssemblyMode;
   extensionPath?: string;
   /** The directory of the project; default the first workspace folder. */
   rootPath?: string;
@@ -326,9 +330,17 @@ async function start(rootPath: string | undefined): Promise<boolean> {
     serverCommand: options.serverCommand,
     pin,
     activePython: options.pythonPath,
+    webAssembly: options.webAssembly,
   })) {
     connection.console.log(`Starting nac-validate: ${candidate.label} (${candidate.command.join(" ")})`);
-    const server = new PythonServer(candidate.command, rootPath, candidate.env, (m) => connection.console.log(m));
+    const paths = candidate.webAssembly && process.platform === "win32" ? new WindowsPaths(windowsDrives()) : undefined;
+    const server = new PythonServer(
+      candidate.command,
+      rootPath,
+      candidate.env,
+      (m) => connection.console.log(m),
+      paths,
+    );
     let result: PythonInitializeResult;
     try {
       result = await server.initialize(
@@ -388,6 +400,11 @@ async function start(rootPath: string | undefined): Promise<boolean> {
     });
     if (rootPath) {
       notes.push(...changedModules(rootPath));
+    }
+    if (candidate.webAssembly && options.webAssembly !== "always") {
+      notes.push(
+        "nac-validate runs on WebAssembly, as there's no uv and no Python 3.11 or later: install uv for faster checks, and the nac-validate version the module was tested with",
+      );
     }
     const usesBackup = backup !== undefined && result.schema.origin === backup.label;
     approximateSchema = usesBackup && backup.requested !== undefined;

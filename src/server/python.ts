@@ -15,6 +15,7 @@ import type { Diagnostic, Location } from "vscode-languageserver";
 import type { DataPath } from "./cursor";
 import type { DefaultHint, EffectiveValue } from "./effective";
 import { spawnable } from "./launch";
+import type { WindowsPaths } from "./wasm/paths";
 
 export interface SchemaChild {
   key: string;
@@ -131,11 +132,13 @@ export class PythonServer {
   private readonly cache = new Map<string, Promise<SchemaInfo | null>>();
   private disposed = false;
 
+  /** `paths` maps the paths of requests and results, for a server on WebAssembly on Windows. */
   constructor(
     command: string[],
     cwd: string | undefined,
     env: Record<string, string> | undefined,
     log: (message: string) => void,
+    private readonly paths?: WindowsPaths,
   ) {
     const { file, args, shell } = spawnable(command);
     this.process = spawn(file, args, {
@@ -174,21 +177,14 @@ export class PythonServer {
       timer = setTimeout(() => reject(new LaunchError(`no answer within ${timeoutMs / 1000} s`)), timeoutMs);
     });
     try {
-      return await Promise.race([
-        this.connection.sendRequest<InitializeResult>("initialize", options),
-        this.stopped,
-        timeout,
-      ]);
+      return await Promise.race([this.send<InitializeResult>("initialize", options), this.stopped, timeout]);
     } finally {
       clearTimeout(timer);
     }
   }
 
   validate(path: string, text: string, rules: boolean): Promise<{ diagnostics: Diagnostic[]; ms: number }> {
-    return Promise.race([
-      this.connection.sendRequest<{ diagnostics: Diagnostic[]; ms: number }>("validate", { path, text, rules }),
-      this.stopped,
-    ]);
+    return this.request("validate", { path, text, rules });
   }
 
   workspaceUpdate(path: string, text: string): Promise<{ inModel: boolean }> {
@@ -238,14 +234,29 @@ export class PythonServer {
   }
 
   request<T>(method: string, params: unknown): Promise<T> {
-    return Promise.race([this.connection.sendRequest<T>(method, params), this.stopped]);
+    return Promise.race([this.send<T>(method, params), this.stopped]);
+  }
+
+  private async send<T>(method: string, params: unknown): Promise<T> {
+    if (!this.paths) {
+      return this.connection.sendRequest<T>(method, params);
+    }
+    try {
+      return this.paths.fromServer(await this.connection.sendRequest<T>(method, this.paths.toServer(params)));
+    } catch (error) {
+      // Error messages name files too, e.g. a schema that isn't found
+      if (error instanceof Error) {
+        error.message = this.paths.message(error.message);
+      }
+      throw error;
+    }
   }
 
   schemaAt(path: DataPath): Promise<SchemaInfo | null> {
     const key = JSON.stringify(path.map((p) => (typeof p === "number" ? 0 : p)));
     let result = this.cache.get(key);
     if (!result) {
-      result = Promise.race([this.connection.sendRequest<SchemaInfo | null>("schema/at", { path }), this.stopped]);
+      result = this.request<SchemaInfo | null>("schema/at", { path });
       this.cache.set(key, result);
       // A failed request is asked again next time
       result.catch(() => this.cache.delete(key));

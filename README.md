@@ -45,7 +45,7 @@ The extension works with your project's Terraform module: its schema, defaults a
 ## Requirements
 
 - A Network as Code Terraform or OpenTofu project: a module call such as `netascode/nac-nxos/nxos` in a `.tf` or `.tofu` file, with its YAML data files.
-- [uv](https://docs.astral.sh/uv/), or Python 3.11 or later on `PATH`. With uv, the extension runs the latest nac-validate release compatible with the version the module was tested with, as the `nac` CLI does. Without uv, it runs the nac-validate bundled with the extension, which also works offline.
+- Recommended: [uv](https://docs.astral.sh/uv/), or Python 3.11 or later on `PATH`. With uv, the extension runs the latest nac-validate release compatible with the version the module was tested with, as the `nac` CLI does. Without uv, it runs the nac-validate bundled with the extension, which also works offline. With neither, it runs the bundled nac-validate on WebAssembly, which needs nothing installed but is slower.
 - For rendering templates: the utils provider, installed by `terraform init` or `tofu init`, or downloaded with `nac.render.download`.
 
 ## Getting started
