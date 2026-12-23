@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 - The extension runs in VS Code in the browser: vscode.dev, github.dev and the GitLab Web IDE. Its language server runs in a web worker, and nac-validate, the bundled one, on WebAssembly (Pyodide) in a worker of its own, so the checks as you type, completion, hover, references, rename and the Network as Code view work there, with nothing to install. The workspace's files are read with VS Code's file system API. The schema of a registry module comes from its GitHub repository, as browsers can't read the Terraform Registry. Rendering templates, device previews, the `nac-validate` task and the documentation links need programs or sites the browser can't reach, so they are off there, and the status says so
 - Without uv and without Python 3.11 or later, the extension runs the bundled nac-validate on WebAssembly ([Pyodide](https://pyodide.org)), with the Node.js of VS Code, rather than not starting: it needs nothing installed and works offline, but starts about a second later and checks take about twice as long, so the status bar shows a warning that suggests installing uv. `nac.server.webAssembly` turns it off (`never`), or uses it instead of uv and Python (`always`)
