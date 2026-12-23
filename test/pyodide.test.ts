@@ -22,6 +22,7 @@ import {
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, before, test } from "node:test";
+import { comparablePath } from "../src/server/files";
 import { candidates, type LaunchCandidate } from "../src/server/launch";
 import { type InitializeOptions, PythonServer } from "../src/server/python";
 import { mountHost, type Pyodide } from "../src/server/wasm/mount";
@@ -102,9 +103,22 @@ function copyTree(from: string, to: string): void {
   }
 }
 
-/** Results without their timings. */
+/**
+ * Results without their timings, and the files of workspace/validate by
+ * their comparable paths: on Windows, CPython gives them in lower case
+ * (os.path.normcase), Pyodide, POSIX, as they are; the language server
+ * compares them without case there.
+ */
 function untimed<T>(value: T): T {
-  return JSON.parse(JSON.stringify(value, (key, v) => (key === "ms" ? undefined : v)));
+  return JSON.parse(
+    JSON.stringify(value, (key, v) =>
+      key === "ms"
+        ? undefined
+        : key === "files" && v && typeof v === "object" && !Array.isArray(v)
+          ? Object.fromEntries(Object.entries(v).map(([file, d]) => [comparablePath(file), d]))
+          : v,
+    ),
+  );
 }
 
 before(() => {
