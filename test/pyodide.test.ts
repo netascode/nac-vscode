@@ -7,7 +7,18 @@
 
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { cpSync, existsSync, lstatSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, before, test } from "node:test";
@@ -73,6 +84,24 @@ function bigFile(): string {
 
 const SHADOWING = ["argparse", "json", "logging"];
 
+/**
+ * Copies a directory's files into another, recursively. Not with fs.cpSync:
+ * on the Windows runner (Node 22), the files it copied into this path with a
+ * non-ASCII letter weren't there afterwards.
+ */
+function copyTree(from: string, to: string): void {
+  mkdirSync(to, { recursive: true });
+  for (const entry of readdirSync(from, { withFileTypes: true })) {
+    const source = path.join(from, entry.name);
+    const target = path.join(to, entry.name);
+    if (entry.isDirectory()) {
+      copyTree(source, target);
+    } else {
+      copyFileSync(source, target);
+    }
+  }
+}
+
 /** Results without their timings. */
 function untimed<T>(value: T): T {
   return JSON.parse(JSON.stringify(value, (key, v) => (key === "ms" ? undefined : v)));
@@ -83,7 +112,11 @@ before(() => {
     return;
   }
   project = mkdtempSync(path.join(os.tmpdir(), "nac wasm é "));
-  cpSync(FIXTURES, project, { recursive: true });
+  copyTree(FIXTURES, project);
+  assert.ok(
+    existsSync(path.join(project, "module", "nac", "schema.yaml")),
+    `the fixtures weren't copied to ${project}`,
+  );
   // Modules of the standard library the server imports, in the project, the
   // servers' working directory: the workspace's code, which must not run
   for (const name of SHADOWING) {
@@ -97,8 +130,13 @@ before(() => {
 after(async () => {
   await Promise.all(servers.map((s) => s.dispose()));
   if (project) {
-    // On Windows, a process that has just ended may still hold its working directory
-    rmSync(project, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+    // On Windows, a process that has just ended may still hold its working
+    // directory: a temporary directory left behind doesn't fail the tests
+    try {
+      rmSync(project, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+    } catch (error) {
+      console.error(`Cannot remove ${project}: ${(error as Error).message}`);
+    }
   }
 });
 
