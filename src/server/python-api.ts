@@ -17,6 +17,8 @@ export interface SchemaChild {
   primaryKey?: string | null;
   required: boolean;
   summary: string;
+  /** The summary as Markdown, if it differs. */
+  summaryMarkdown?: string;
   kinds: string[];
   description?: string | null;
   templatable: boolean;
@@ -29,10 +31,13 @@ export interface SchemaInfo {
   description?: string | null;
   templatable: boolean;
   summary: string;
+  /** The summary as Markdown, if it differs. */
+  summaryMarkdown?: string;
   children?: SchemaChild[];
   anyKey?: boolean;
   primaryKey?: string | null;
   itemSummary?: string;
+  itemSummaryMarkdown?: string;
   values?: unknown[];
   constraints?: Record<string, unknown>;
   ref?: string;

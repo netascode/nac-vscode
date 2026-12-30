@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Hover, completion, the Network as Code view and the schema search describe regular expressions in words, like the data model documentation: `string (1–64 characters: letters, digits and _ . : -)` rather than `string matching ^[a-zA-Z0-9_.:-]{1,64}$`. Patterns that are more than a set of characters and a length are still shown as they are, in hovers as code
+
 ## 0.3.0
 
 - The extension runs in VS Code in the browser: vscode.dev, github.dev and the GitLab Web IDE. Its language server runs in a web worker, and nac-validate, the bundled one, on WebAssembly (Pyodide) in a worker of its own, so the checks as you type, completion, hover, references, rename and the Network as Code view work there, with nothing to install. The workspace's files are read with VS Code's file system API. The schema of a registry module comes from its GitHub repository, as browsers can't read the Terraform Registry. Rendering templates, device previews, the `nac-validate` task and the documentation links need programs or sites the browser can't reach, so they are off there, and the status says so

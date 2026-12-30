@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { KeyContext } from "../src/server/cursor";
-import { memberItems, nameHover, requiredKeysItem, signatureHelp } from "../src/server/features";
+import { hoverText, memberItems, nameHover, requiredKeysItem, signatureHelp } from "../src/server/features";
 import type { SchemaChild, SchemaInfo, TemplateContext } from "../src/server/python";
 import { SIGNATURES } from "../src/server/signatures";
 
@@ -50,6 +50,27 @@ test("every template function has a description", () => {
   for (const [name, signature] of Object.entries(SIGNATURES)) {
     assert.ok(signature.description, name);
   }
+});
+
+test("hover of a pattern: its characters as code", () => {
+  const summary = "string (1–8 characters: letters and _ *)";
+  const summaryMarkdown = "string (1–8 characters: letters and `_ *`)";
+  const info: SchemaInfo = {
+    path: ["nxos"],
+    kinds: ["scalar"],
+    required: false,
+    templatable: false,
+    summary,
+    summaryMarkdown,
+  };
+  assert.equal(hoverText(["name"], info), `**name**: ${summaryMarkdown}`);
+  const child = { key: "name", required: false, summary, summaryMarkdown, kinds: ["scalar"], templatable: false };
+  assert.match(
+    hoverText(["nxos"], { ...info, kinds: ["map"], summary: "map", summaryMarkdown: undefined, children: [child] }),
+    /- `name`: string \(1–8 characters: letters and `_ \*`\)$/,
+  );
+  const list = { ...info, kinds: ["list"], itemSummary: summary, itemSummaryMarkdown: summaryMarkdown };
+  assert.match(hoverText(["names"], list), /- Items: string \(1–8 characters: letters and `_ \*`\)/);
 });
 
 test("hover of a template function: its signature", () => {

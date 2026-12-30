@@ -160,7 +160,8 @@ export function hoverText(
   const parent = path.filter((p): p is string => typeof p === "string").pop();
   const name = typeof last === "number" ? `${parent ?? "list"} item` : String(last ?? "document");
   // The limits are listed with the other constraints below
-  const summary = info.constraints ? info.summary.replace(LIMITS, "") : info.summary;
+  const markdown = info.summaryMarkdown ?? info.summary;
+  const summary = info.constraints ? markdown.replace(LIMITS, "") : markdown;
   const lines = [`**${name}**: ${summary}${info.required ? " (required)" : ""}`];
   if (info.description) {
     lines.push("", info.description);
@@ -184,7 +185,7 @@ export function hoverText(
   }
   // The elements of the items say more than their summary, see below
   if (info.itemSummary && !items?.children?.length) {
-    facts.push(`Items: ${info.itemSummary}`);
+    facts.push(`Items: ${info.itemSummaryMarkdown ?? info.itemSummary}`);
   }
   if (info.ref) {
     facts.push(`Refers to a \`${info.ref}\``);
@@ -207,7 +208,7 @@ export function hoverText(
     lines.push(
       "",
       info.children ? "Elements:" : "Elements of each item:",
-      ...elements.map((e) => `- \`${e.key}\`${e.required ? " (required)" : ""}: ${e.summary}`),
+      ...elements.map((e) => `- \`${e.key}\`${e.required ? " (required)" : ""}: ${e.summaryMarkdown ?? e.summary}`),
     );
   }
   return lines.join("\n");

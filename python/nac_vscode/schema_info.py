@@ -4,7 +4,8 @@
 """What the schema says about a place in the data, for completion and hover.
 
 The lookup is nac-validate's ``schema_at()``; this adds the default value of
-``defaults.yaml`` and gives the result the JSON shape the extension reads.
+``defaults.yaml``, describes regular expressions in words where it can, and
+gives the result the JSON shape the extension reads.
 """
 
 import re
@@ -12,6 +13,8 @@ from collections.abc import Sequence
 from typing import Any
 
 from nac_validate.schema import KeyInfo, PathInfo, schema_at
+
+from .patterns import Patterns
 
 # The name of the include a map is defined by, e.g. "map (nxos_cli_templates)"
 _INCLUDE = re.compile(r"\bmap \([^()]*\)")
@@ -30,6 +33,7 @@ class SchemaInfo:
         self.schema = schema
         # The content below the root "defaults" key of defaults.yaml
         self.defaults = defaults.get("defaults") if isinstance(defaults, dict) else None
+        self.patterns = Patterns(schema)
         self._cache: dict[tuple[Any, ...], dict[str, Any] | None] = {}
 
     def root_keys(self) -> list[str]:
@@ -67,7 +71,8 @@ class SchemaInfo:
             if include is not None and include in includes:
                 return
             if path:
-                result.append({"path": list(path), "summary": _plain(info.summary)})
+                summary = self.patterns.plain(_plain(info.summary))
+                result.append({"path": list(path), "summary": summary})
             if include is not None:
                 includes = includes | {include}
             for key in info.keys:
@@ -87,15 +92,15 @@ class SchemaInfo:
             "required": info.required,
             "description": info.description,
             "templatable": info.templatable,
-            "summary": _plain(info.summary),
+            **self._summary("summary", info.summary),
         }
         if info.keys:
-            result["children"] = [_key_json(k) for k in info.keys]
+            result["children"] = [self._key_json(k) for k in info.keys]
         if info.any_key:
             result["anyKey"] = True
         if info.item_summary is not None:
             result["primaryKey"] = info.primary_key
-            result["itemSummary"] = _plain(info.item_summary)
+            result.update(self._summary("itemSummary", info.item_summary))
         if info.values:
             result["values"] = list(info.values)
         if info.constraints:
@@ -106,6 +111,25 @@ class SchemaInfo:
         if default is not None:
             result["default"] = default
         return result
+
+    def _key_json(self, key: KeyInfo) -> dict[str, Any]:
+        return {
+            "key": key.key,
+            "primaryKey": key.primary_key,
+            "required": key.required,
+            **self._summary("summary", key.summary),
+            "kinds": list(key.kinds),
+            "description": key.description,
+            "templatable": key.templatable,
+        }
+
+    def _summary(self, name: str, summary: str) -> dict[str, str]:
+        """A summary, and as Markdown (``summaryMarkdown``) if that differs."""
+        plain = self.patterns.plain(_plain(summary))
+        markdown = self.patterns.markdown(_plain(summary))
+        return {name: plain} | (
+            {f"{name}Markdown": markdown} if markdown != plain else {}
+        )
 
     def _default(self, path: tuple[Any, ...]) -> Any:
         """The default value of defaults.yaml, which has no list positions."""
@@ -125,15 +149,3 @@ def _include(summary: str) -> str | None:
     """The include a map is defined by, e.g. ``device`` of ``map (device)``."""
     match = re.search(r"\bmap \(([^()]*)\)", summary)
     return str(match.group(1)) if match is not None else None
-
-
-def _key_json(key: KeyInfo) -> dict[str, Any]:
-    return {
-        "key": key.key,
-        "primaryKey": key.primary_key,
-        "required": key.required,
-        "summary": _plain(key.summary),
-        "kinds": list(key.kinds),
-        "description": key.description,
-        "templatable": key.templatable,
-    }
