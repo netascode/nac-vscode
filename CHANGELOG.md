@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.1
 
 - Hover, completion, the Network as Code view and the schema search describe regular expressions in words, like the data model documentation: `string (1–64 characters: letters, digits and _ . : -)` rather than `string matching ^[a-zA-Z0-9_.:-]{1,64}$`. Patterns that are more than a set of characters and a length are still shown as they are, in hovers as code
 
